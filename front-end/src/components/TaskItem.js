@@ -41,7 +41,10 @@ function TaskItem({ task, onUpdate, onRemove, rowsJustMoved }) {
     setBusy(false);
   }
 
+  // Every handler for a click in the row first asks rowsJustMoved(): the second
+  // click of a double click on Delete lands on whatever has moved under it.
   function toggle() {
+    if (rowsJustMoved()) return;
     run(async () => {
       await onUpdate(task, { done: !task.done });
       focusNext.current = checkboxRef;
@@ -49,12 +52,12 @@ function TaskItem({ task, onUpdate, onRemove, rowsJustMoved }) {
   }
 
   function remove() {
-    // Delete has no confirmation or undo, so a stray second click must not count.
     if (rowsJustMoved()) return;
     run(() => onRemove(task.id), deleteRef);
   }
 
   function startEditing() {
+    if (rowsJustMoved()) return;
     setDraft(task.title);
     setError('');
     setEditing(true);
@@ -67,6 +70,11 @@ function TaskItem({ task, onUpdate, onRemove, rowsJustMoved }) {
     focusNext.current = editRef;
   }
 
+  function cancelEditing() {
+    if (rowsJustMoved()) return;
+    stopEditing();
+  }
+
   function handleChange(event) {
     setDraft(event.target.value);
     if (error === BLANK_TITLE_MESSAGE && event.target.value.trim()) {
@@ -76,6 +84,7 @@ function TaskItem({ task, onUpdate, onRemove, rowsJustMoved }) {
 
   function save(event) {
     event.preventDefault();
+    if (rowsJustMoved()) return;
     const title = draft.trim();
     if (!title) {
       setError(BLANK_TITLE_MESSAGE);
@@ -124,7 +133,7 @@ function TaskItem({ task, onUpdate, onRemove, rowsJustMoved }) {
             <button type="submit" className="primary" disabled={busy} aria-label={`Save ${task.title}`}>
               Save
             </button>
-            <button type="button" onClick={stopEditing} disabled={busy} aria-label={`Cancel editing ${task.title}`}>
+            <button type="button" onClick={cancelEditing} disabled={busy} aria-label={`Cancel editing ${task.title}`}>
               Cancel
             </button>
           </div>
