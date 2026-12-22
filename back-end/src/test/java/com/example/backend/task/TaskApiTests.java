@@ -110,7 +110,8 @@ class TaskApiTests {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "", "null", "{\"title\": ", "[]", "\"a\"", "{\"title\": 123}", "{\"title\": 1.5}",
-			"{\"title\": true}", "{\"title\": [\"a\"]}", "{\"title\": {}}" })
+			"{\"title\": true}", "{\"title\": [\"a\"]}", "{\"title\": {}}",
+			"{\"title\": \"a\", \"completed\": \"x\"}" })
 	void rejectsUnreadableCreate(String body) throws Exception {
 		post(body).andExpect(problem(HttpStatus.BAD_REQUEST, UNREADABLE));
 		assertThat(tasks.findAll()).isEmpty();
@@ -187,14 +188,22 @@ class TaskApiTests {
 	}
 
 	@Test
-	void deletesOnlyThatTaskAndNeverReusesItsId() throws Exception {
-		Task kept = tasks.create("kept");
+	void deletesOnlyThatTask() throws Exception {
+		Task older = tasks.create("older");
 		Task deleted = tasks.create("deleted");
+		Task newer = tasks.create("newer");
 
 		mvc.perform(delete("/api/tasks/{id}", deleted.id()))
 			.andExpect(status().isNoContent())
 			.andExpect(content().string(""));
-		assertThat(tasks.findAll()).containsExactly(kept);
+		assertThat(tasks.findAll()).containsExactly(newer, older);
+	}
+
+	@Test
+	void neverReusesTheIdOfADeletedTask() {
+		Task deleted = tasks.create("deleted");
+		tasks.delete(deleted.id());
+
 		assertThat(tasks.create("next").id()).isGreaterThan(deleted.id());
 	}
 
