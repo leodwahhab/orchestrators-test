@@ -50,7 +50,7 @@ A task always has exactly these fields: `{"id": 7, "title": "Buy milk", "complet
 Request rules:
 
 - **Title:** trim first, then require 1 to 120 code points. Responses contain the trimmed title.
-- **POST:** a missing or `null` title gets the "Title is required." error. Any `completed` value is ignored.
+- **POST:** a missing or `null` title gets the "Title is required." error. A boolean or null `completed` is ignored; any other type returns 400.
 - **PATCH:** a missing or `null` field counts as not sent and is left unchanged. If both are missing or `null`, return 400. If either field is invalid, change nothing. A valid change that matches the current values returns 200.
 - **PATCH on an unknown id with an invalid body:** return 400, because validation runs first.
 - **JSON types are strict:** `{"title": 123}` and `{"completed": "true"}` return 400. Unknown fields are ignored.
