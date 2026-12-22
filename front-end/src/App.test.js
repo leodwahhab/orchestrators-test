@@ -9,7 +9,14 @@ const plants = { id: 1, title: 'Water plants', completed: false };
 
 beforeEach(() => {
   global.fetch = jest.fn();
+  // jsdom has no layout and clicks at (0, 0). Keep controls away from there, so
+  // that clicks in quick succession do not look like double clicks.
+  placeControls({ left: 1000, right: 1100, top: 1000, bottom: 1044 });
 });
+
+function placeControls(area) {
+  jest.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(area);
+}
 
 const button = (name) => screen.getByRole('button', { name });
 const checkbox = (title) => screen.getByRole('checkbox', { name: `Completed: ${title}` });
@@ -81,6 +88,51 @@ describe('viewing tasks', () => {
   });
 });
 
+describe('double-clicking', () => {
+  const underPointer = { left: 0, right: 100, top: 0, bottom: 44 };
+
+  test('does not toggle a task whose title takes the place of its buttons', async () => {
+    await renderWith([milk]);
+    placeControls(underPointer);
+    userEvent.click(button('Delete Buy milk'));
+    userEvent.click(screen.getByText('Buy milk'));
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(checkbox('Buy milk')).not.toBeChecked();
+  });
+
+  test('does not act on the task that takes the place of a deleted one', async () => {
+    await renderWith([milk, plants], { ok: true, status: 204 });
+    userEvent.click(button('Delete Buy milk'));
+    placeControls(underPointer);
+    userEvent.click(button('Confirm delete Buy milk'));
+    await waitFor(() => expect(button('Delete Water plants')).toHaveFocus());
+
+    userEvent.click(checkbox('Water plants'));
+    userEvent.click(button('Edit Water plants'));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(shownTitles()).toEqual(['Water plants']);
+  });
+
+  test('still accepts fast clicks on the same control', async () => {
+    await renderWith([milk], jsonResponse(200, { ...milk, completed: true }), jsonResponse(200, milk));
+    placeControls(underPointer);
+    userEvent.click(checkbox('Buy milk'));
+    await waitFor(() => expect(checkbox('Buy milk')).toBeChecked());
+    userEvent.click(checkbox('Buy milk'));
+    await waitFor(() => expect(checkbox('Buy milk')).not.toBeChecked());
+  });
+
+  test('still accepts keyboard and assistive-technology activation', async () => {
+    await renderWith([milk]);
+    placeControls(underPointer);
+    userEvent.click(button('Edit Buy milk'));
+    // Like a real key press or accessibility action, element.click() has detail 0.
+    act(() => button('Cancel editing Buy milk').click());
+    expect(button('Edit Buy milk')).toHaveFocus();
+  });
+});
+
 describe('adding a task', () => {
   test('puts the trimmed task on top, clears the field and keeps focus in it', async () => {
     await renderWith([bills], jsonResponse(201, milk));
@@ -141,6 +193,29 @@ describe('adding a task', () => {
     await act(async () => response.resolve(jsonResponse(201, milk)));
     expect(shownTitles()).toEqual(['Buy milk']);
     expect(addField()).not.toHaveAttribute('readonly');
+  });
+
+  test('ignores a second submit that arrives as the first save finishes', async () => {
+    const response = deferred();
+    await renderWith([], response.promise);
+    userEvent.type(addField(), 'Buy milk{enter}');
+
+    // Outside act, React renders on its own schedule, as in a browser. Submit on
+    // every microtask after the response, so one falls right after the save.
+    global.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      response.resolve(jsonResponse(201, milk));
+      for (let i = 0; i < 50; i += 1) {
+        await Promise.resolve();
+        fireEvent.submit(addField());
+      }
+    } finally {
+      global.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+
+    await waitFor(() => expect(shownTitles()).toEqual(['Buy milk']));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   test('does not take focus back from a user who moved on while saving', async () => {
@@ -248,6 +323,16 @@ describe('editing a task', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  test('can be cancelled with Escape after a failure, even if clicking did not focus Save', async () => {
+    await renderWith([milk], proxyError());
+    userEvent.click(button('Edit Buy milk'));
+    editField('Buy milk').blur();
+    fireEvent.click(button('Save Buy milk'));
+    await screen.findByRole('alert');
+    userEvent.keyboard('{esc}');
+    expect(button('Edit Buy milk')).toHaveFocus();
+  });
+
   test('ignores Save, Cancel and Escape while saving, and keeps the text after a failure', async () => {
     const response = deferred();
     await renderWith([milk], response.promise);
@@ -341,6 +426,17 @@ describe('deleting a task', () => {
     await act(async () => response.resolve(noContent));
     expect(shownTitles()).toEqual(['Pay bills']);
     expect(addField()).toHaveFocus();
+  });
+
+  test('can be cancelled with Escape after a failure, even if clicking did not focus the button', async () => {
+    await renderWith([milk], proxyError());
+    userEvent.click(button('Delete Buy milk'));
+    // WebKit takes focus away from Cancel and does not focus the clicked button.
+    button('Cancel deleting Buy milk').blur();
+    fireEvent.click(button('Confirm delete Buy milk'));
+    await screen.findByRole('alert');
+    userEvent.keyboard('{esc}');
+    expect(button('Delete Buy milk')).toHaveFocus();
   });
 
   test('keeps the task after a failure and allows trying again', async () => {

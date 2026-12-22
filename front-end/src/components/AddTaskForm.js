@@ -1,12 +1,15 @@
 import { useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { holdsFocus } from '../focus';
 import { checkTitle } from '../taskTitle';
+import { DOUBLE_CLICK_MS } from '../useStrayClickGuard';
 
 export default function AddTaskForm({ fieldRef, disabled, onAdd }) {
   const [text, setText] = useState('');
   const [error, setError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false); // two submits can fire before a re-render
+  const savedAtRef = useRef(-Infinity);
   const formRef = useRef(null);
   const fieldId = useId();
   const errorId = useId();
@@ -14,6 +17,9 @@ export default function AddTaskForm({ fieldRef, disabled, onAdd }) {
   async function handleSubmit(event) {
     event.preventDefault();
     if (savingRef.current) return;
+
+    // The second half of a double submit can arrive just after the field is cleared.
+    if (text === '' && performance.now() - savedAtRef.current < DOUBLE_CLICK_MS) return;
 
     const { title, error: titleError } = checkTitle(text);
     setError(titleError);
@@ -26,7 +32,12 @@ export default function AddTaskForm({ fieldRef, disabled, onAdd }) {
     setIsSaving(true);
     try {
       await onAdd(title);
-      setText('');
+      // Render the empty field before accepting another submit, which would reuse the old text.
+      flushSync(() => {
+        setText('');
+        setIsSaving(false);
+      });
+      savedAtRef.current = performance.now();
       if (holdsFocus(formRef.current)) fieldRef.current.focus();
     } catch (failure) {
       setError(

@@ -5,6 +5,7 @@ import { createTask, deleteTask, listTasks, updateTask } from './api/tasks';
 import AddTaskForm from './components/AddTaskForm';
 import TaskList from './components/TaskList';
 import { holdsFocus } from './focus';
+import { useStrayClickGuard } from './useStrayClickGuard';
 
 export default function App() {
   const [tasks, setTasks] = useState([]);
@@ -13,6 +14,7 @@ export default function App() {
   const [missingTask, setMissingTask] = useState(null);
   const addFieldRef = useRef(null);
   const retryButtonRef = useRef(null);
+  const strayClickGuard = useStrayClickGuard();
 
   useEffect(() => {
     let ignore = false;
@@ -89,7 +91,7 @@ export default function App() {
   }
 
   return (
-    <main className="app">
+    <main className="app" {...strayClickGuard}>
       <header className="app-header">
         <h1>My tasks</h1>
         <p>Write it down, get it done, tick it off.</p>
