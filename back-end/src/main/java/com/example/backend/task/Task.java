@@ -13,12 +13,14 @@ class Task {
 
 	static final int MAX_TITLE_LENGTH = 200;
 
+	/** Storage units, not the limit: the database counts an emoji as two. */
+	private static final int TITLE_COLUMN_LENGTH = 400;
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
-	// Twice the limit: the database counts a character outside the basic plane (an emoji) as two
-	@Column(nullable = false, length = 2 * MAX_TITLE_LENGTH)
+	@Column(nullable = false, length = TITLE_COLUMN_LENGTH)
 	private String title;
 
 	@Column(nullable = false)
