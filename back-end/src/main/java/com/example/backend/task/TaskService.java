@@ -1,6 +1,7 @@
 package com.example.backend.task;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -10,6 +11,14 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 class TaskService {
+
+	/**
+	 * Only characters that draw nothing: every kind of space (also no-break), control and format
+	 * characters (such as zero-width ones), variation selectors, blank fillers and blank Braille.
+	 */
+	private static final Pattern LOOKS_BLANK = Pattern.compile(
+			"[\\p{IsWhite_Space}\\p{Cc}\\p{Cf}\\x{034F}\\x{115F}\\x{1160}\\x{17B4}\\x{17B5}\\x{180B}-\\x{180F}"
+					+ "\\x{2800}\\x{3164}\\x{FE00}-\\x{FE0F}\\x{FFA0}\\x{E0100}-\\x{E01EF}]*+");
 
 	private final TaskRepository repository;
 
@@ -46,11 +55,11 @@ class TaskService {
 	}
 
 	private static String validTitle(String title) {
-		if (title == null || title.isBlank()) {
+		if (title == null || LOOKS_BLANK.matcher(title).matches()) {
 			throw badRequest("Title is required");
 		}
 		String stripped = title.strip();
-		if (stripped.length() > Task.MAX_TITLE_LENGTH) {
+		if (stripped.codePointCount(0, stripped.length()) > Task.MAX_TITLE_LENGTH) {
 			throw badRequest("Title must be at most " + Task.MAX_TITLE_LENGTH + " characters");
 		}
 		return stripped;

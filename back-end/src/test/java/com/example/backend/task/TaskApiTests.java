@@ -3,6 +3,7 @@ package com.example.backend.task;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -202,6 +203,32 @@ class TaskApiTests {
 		expectTasks("[" + task(id, "Unchanged", false) + "]");
 	}
 
+	// no-break spaces, zero-width characters, soft hyphen, fillers, blank Braille, variation selector
+	@ParameterizedTest
+	@ValueSource(strings = { "\u00a0\u00a0", "\u2007\u202f", "\u200b", "\u200c\u200d\u2060\ufeff", "\u00ad",
+			" \u200b \u00a0 ", "\u3164", "\u2800", "\ufe0f", "\u0001" })
+	void titleThatLooksBlankIsRejected(String title) {
+		long id = create("Unchanged");
+		// JSON unicode escapes, so that control characters arrive as valid JSON
+		String escaped = title.chars().mapToObj("\\u%04x"::formatted).collect(Collectors.joining());
+
+		expectProblem(send(HttpMethod.POST, "/api/tasks", "{\"title\":\"" + escaped + "\"}"),
+				HttpStatus.BAD_REQUEST, "Title is required");
+		expectProblem(change(id, "{\"title\":\"" + escaped + "\",\"done\":true}"),
+				HttpStatus.BAD_REQUEST, "Title is required");
+
+		expectTasks("[{\"id\":%d,\"title\":\"Unchanged\",\"done\":false}]".formatted(id));
+	}
+
+	// a family emoji joined by U+200D, a red heart with a variation selector, a word with a zero-width space
+	@ParameterizedTest
+	@ValueSource(strings = { "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67", "\u2764\ufe0f", "a\u200bb", "." })
+	void titleWithSomethingVisibleIsKeptAsTyped(String title) {
+		send(HttpMethod.POST, "/api/tasks", "{\"title\":\"" + title + "\"}")
+				.expectStatus().isCreated()
+				.expectBody().jsonPath("$.title").isEqualTo(title);
+	}
+
 	@Test
 	void titleOfExactly200CharactersIsAccepted() {
 		String title = "a".repeat(200);
@@ -265,6 +292,24 @@ class TaskApiTests {
 				"Task not found");
 
 		expectTasks("[]");
+	}
+
+	// U+1F600 is one character that Java and the database store as two units
+	@Test
+	void anEmojiCountsAsOneCharacterTowardsTheLimit() {
+		String title = "\ud83d\ude00".repeat(200);
+
+		long id = create(title);
+		change(id, "{\"title\":\"" + title + "\",\"done\":true}")
+				.expectStatus().isOk();
+		expectTasks("[{\"id\":%d,\"title\":\"%s\",\"done\":true}]".formatted(id, title));
+
+		String tooLong = title + "\ud83d\ude00";
+		String detail = "Title must be at most 200 characters";
+		expectProblem(send(HttpMethod.POST, "/api/tasks", "{\"title\":\"" + tooLong + "\"}"),
+				HttpStatus.BAD_REQUEST, detail);
+		expectProblem(change(id, "{\"title\":\"" + tooLong + "\",\"done\":true}"),
+				HttpStatus.BAD_REQUEST, detail);
 	}
 
 	private long create(String title) {
