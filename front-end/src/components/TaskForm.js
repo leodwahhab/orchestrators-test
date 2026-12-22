@@ -5,10 +5,15 @@ import useBusy from '../hooks/useBusy';
 import { validateTitle } from '../taskTitle';
 import FieldError from './FieldError';
 
+// Long enough to cover the second half of a double click or double Enter.
+const REPEAT_WINDOW_MS = 500;
+
 export default function TaskForm({ onAdd, inputRef }) {
   const [text, setText] = useState('');
   const [error, setError] = useState('');
-  const [isSaving, runOnce] = useBusy();
+  const { isBusy, runOnce } = useBusy();
+  const isSaving = isBusy('add');
+  const lastAddedAt = useRef(-Infinity);
   const form = useRef(null);
 
   function focusInput() {
@@ -19,29 +24,28 @@ export default function TaskForm({ onAdd, inputRef }) {
 
   function handleSubmit(event) {
     event.preventDefault();
+    const isRepeat =
+      text === '' && Date.now() - lastAddedAt.current < REPEAT_WINDOW_MS;
+    if (isRepeat) {
+      focusInput();
+      return;
+    }
     const { title, error: titleError } = validateTitle(text);
     setError(titleError);
     if (titleError) {
       focusInput();
       return;
     }
-    runOnce(async () => {
+    runOnce('add', async () => {
       try {
         await onAdd(title);
         setText('');
+        lastAddedAt.current = Date.now();
       } catch (failure) {
         setError(describeFailure(failure, 'add the task'));
       }
       focusInput();
     });
-  }
-
-  function ignoreDoubleClick(event) {
-    // A quick reply may already have cleared the field by the second click,
-    // which would then complain about an empty title.
-    if (event.detail > 1) {
-      event.preventDefault();
-    }
   }
 
   return (
@@ -68,7 +72,6 @@ export default function TaskForm({ onAdd, inputRef }) {
           type="submit"
           className="button button-primary"
           aria-disabled={isSaving}
-          onClick={ignoreDoubleClick}
         >
           Add
         </button>

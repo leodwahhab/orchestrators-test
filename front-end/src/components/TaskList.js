@@ -5,7 +5,14 @@ const NO_MATCHES = {
   completed: 'No completed tasks yet.',
 };
 
-export default function TaskList({ tasks, filter, hasTasks, ...actions }) {
+export default function TaskList({
+  tasks,
+  filter,
+  hasTasks,
+  isBusy,
+  runOnce,
+  ...actions
+}) {
   if (tasks.length === 0) {
     return (
       <p className="empty">
@@ -18,7 +25,13 @@ export default function TaskList({ tasks, filter, hasTasks, ...actions }) {
   return (
     <ul className="task-list">
       {tasks.map((task) => (
-        <TaskItem key={task.id} task={task} {...actions} />
+        <TaskItem
+          key={task.id}
+          task={task}
+          isBusy={isBusy(task.id)}
+          runOnce={(action) => runOnce(task.id, action)}
+          {...actions}
+        />
       ))}
     </ul>
   );

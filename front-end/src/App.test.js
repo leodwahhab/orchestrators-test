@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createTask, deleteTask, listTasks, updateTask } from './api/tasks';
@@ -14,6 +15,14 @@ const checkbox = (name) => screen.getByRole('checkbox', { name });
 const addField = () => screen.getByLabelText('What do you need to do?');
 const titles = () =>
   screen.queryAllByRole('checkbox').map((box) => box.closest('label').textContent);
+
+// Live regions must carry the role, not just the text, to be announced.
+const announced = (role, text) =>
+  waitFor(() =>
+    expect(
+      screen.getAllByRole(role).map((region) => region.textContent)
+    ).toContainEqual(expect.stringMatching(text))
+  );
 
 const httpError = (status) => Object.assign(new Error('failed'), { status });
 
@@ -110,6 +119,24 @@ describe('loading', () => {
     expect(await screen.findByRole('button', { name: 'Try again' })).toHaveFocus();
   });
 
+  test('ignores the reply of a load that StrictMode replaced', async () => {
+    const replaced = deferred();
+    listTasks.mockReturnValueOnce(replaced.promise);
+    listTasks.mockResolvedValueOnce([MILK]);
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    );
+    expect(await screen.findByText('Buy milk')).toBeVisible();
+    addTask('Call mom');
+    expect(await screen.findByText('Call mom')).toBeVisible();
+
+    await act(async () => replaced.resolve([MILK]));
+
+    expect(titles()).toEqual(['Call mom', 'Buy milk']);
+  });
+
   test('shows titles as plain text', async () => {
     await renderApp([{ ...MILK, title: '<b>hi</b>' }]);
 
@@ -149,6 +176,7 @@ describe('adding', () => {
     userEvent.paste(addField(), text);
     userEvent.click(button('Add'));
 
+    await announced('alert', message);
     expect(addField()).toHaveValue(text);
     expect(addField()).toBeInvalid();
     expect(addField()).toHaveAccessibleDescription(message);
@@ -169,6 +197,54 @@ describe('adding', () => {
 
     expect(createTask).toHaveBeenCalledTimes(1);
     expect(screen.getAllByText('Call mom')).toHaveLength(1);
+  });
+
+  test.each([
+    ['click on Add', () => userEvent.click(button('Add'))],
+    ['Enter', () => userEvent.type(addField(), '{enter}')],
+  ])('ignores a second %s just after the task was added', async (_, repeat) => {
+    await renderApp();
+    userEvent.type(addField(), 'Call mom');
+    userEvent.click(button('Add'));
+    expect(await screen.findByText('Call mom')).toBeVisible();
+
+    repeat();
+
+    expect(addField()).toHaveFocus();
+    expect(addField()).toBeValid();
+    expect(createTask).toHaveBeenCalledTimes(1);
+  });
+
+  test('still rejects an empty title some time after adding', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(10000);
+    try {
+      await renderApp();
+      addTask('Call mom');
+      expect(await screen.findByText('Call mom')).toBeVisible();
+
+      now.mockReturnValue(11000);
+      userEvent.click(button('Add'));
+
+      expect(addField()).toBeInvalid();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  test('locks the text while saving, without disabling the field', async () => {
+    const reply = deferred();
+    createTask.mockReturnValue(reply.promise);
+    await renderApp();
+
+    addTask('Call mom');
+    expect(addField()).toHaveAttribute('readonly');
+    expect(addField()).toBeEnabled();
+    expect(addField()).toHaveFocus();
+
+    await act(async () =>
+      reply.resolve({ id: 9, title: 'Call mom', completed: false })
+    );
+    expect(addField()).not.toHaveAttribute('readonly');
   });
 
   test('keeps the text after a failure, so it can be retried', async () => {
@@ -248,6 +324,36 @@ describe('editing', () => {
       expect(field).toHaveAccessibleDescription(/couldn't save the new title/i)
     );
     expect(field).toHaveValue('Buy bread');
+  });
+
+  test('locks the text and ignores Cancel and Escape while saving', async () => {
+    const reply = deferred();
+    updateTask.mockReturnValue(reply.promise);
+    await renderApp();
+
+    const field = rename('Buy milk', 'Buy bread');
+    userEvent.type(field, '{enter}');
+    expect(field).toHaveAttribute('readonly');
+    userEvent.type(field, '{esc}');
+    userEvent.click(button('Cancel editing Buy milk'));
+    expect(field).toBeInTheDocument();
+
+    await act(async () => reply.resolve({ ...MILK, title: 'Buy bread' }));
+    expect(titles()).toContain('Buy bread');
+  });
+
+  test('reports a failure on the page when the filter hid the editor', async () => {
+    const reply = deferred();
+    updateTask.mockReturnValue(reply.promise);
+    await renderApp();
+
+    userEvent.type(rename('Buy milk', 'Buy bread'), '{enter}');
+    userEvent.click(button('Completed'));
+    await act(async () => reply.reject(httpError(500)));
+
+    await announced('alert', /couldn't rename "Buy milk"/i);
+    userEvent.click(button('All'));
+    expect(titles()).toContain('Buy milk');
   });
 
   test('does not take focus back from a user who moved on', async () => {
@@ -336,8 +442,78 @@ describe('deleting', () => {
 
     confirmDelete('Buy milk');
 
-    expect(await screen.findByText(/couldn't delete "Buy milk"/i)).toBeVisible();
+    await announced('alert', /couldn't delete "Buy milk"/i);
     expect(titles()).toContain('Buy milk');
+    expect(button('Confirm delete Buy milk')).toHaveFocus();
+
+    userEvent.click(button('Confirm delete Buy milk'));
+    await waitFor(() => expect(titles()).not.toContain('Buy milk'));
+  });
+
+  test('ignores Cancel and Escape while deleting', async () => {
+    const reply = deferred();
+    deleteTask.mockReturnValue(reply.promise);
+    await renderApp();
+
+    confirmDelete('Buy milk');
+    userEvent.keyboard('{esc}');
+    userEvent.click(button('Cancel deleting Buy milk'));
+    expect(button('Confirm delete Buy milk')).toBeInTheDocument();
+
+    await act(async () => reply.resolve());
+    expect(titles()).not.toContain('Buy milk');
+  });
+});
+
+describe('a row hidden and shown again during a request', () => {
+  function hideAndShow() {
+    userEvent.click(button('Completed'));
+    userEvent.click(button('All'));
+  }
+
+  test('stays locked until the reply arrives', async () => {
+    const reply = deferred();
+    updateTask.mockReturnValue(reply.promise);
+    await renderApp();
+
+    userEvent.click(checkbox('Buy milk'));
+    hideAndShow();
+    userEvent.click(button('Edit Buy milk'));
+    userEvent.click(checkbox('Buy milk'));
+
+    expect(screen.queryByLabelText('Title of Buy milk')).not.toBeInTheDocument();
+    expect(updateTask).toHaveBeenCalledTimes(1);
+
+    await act(async () => reply.resolve({ ...MILK, completed: true }));
+    userEvent.click(button('Edit Buy milk'));
+    expect(screen.getByLabelText('Title of Buy milk')).toHaveFocus();
+  });
+
+  test('does not lock the other rows', async () => {
+    updateTask.mockReturnValueOnce(deferred().promise);
+    await renderApp();
+
+    userEvent.click(checkbox('Buy milk'));
+    userEvent.click(checkbox('Water plants'));
+
+    await waitFor(() => expect(checkbox('Water plants')).toBeChecked());
+  });
+
+  test('cannot be deleted twice', async () => {
+    const reply = deferred();
+    deleteTask.mockReturnValue(reply.promise);
+    await renderApp();
+
+    confirmDelete('Buy milk');
+    hideAndShow();
+    userEvent.click(button('Delete Buy milk'));
+    expect(
+      screen.queryByRole('button', { name: 'Confirm delete Buy milk' })
+    ).not.toBeInTheDocument();
+
+    await act(async () => reply.resolve());
+    expect(deleteTask).toHaveBeenCalledTimes(1);
+    expect(titles()).toEqual(['Pay bills', 'Water plants']);
   });
 });
 
@@ -452,7 +628,7 @@ describe('filtering', () => {
     expect(screen.getByText('1 task left')).toBeVisible();
 
     addTask('Call mom');
-    expect(await screen.findByText('2 tasks left')).toBeVisible();
+    await announced('status', /^2 tasks left$/);
 
     userEvent.click(checkbox('Buy milk'));
     expect(await screen.findByText('1 task left')).toBeVisible();
@@ -494,6 +670,28 @@ describe('filtering', () => {
     expect(await screen.findByText('Call mom')).toBeVisible();
     expect(button(after)).toHaveAttribute('aria-pressed', 'true');
   });
+
+  test.each([
+    ['All', 'Completed', 'All'],
+    ['Completed', 'Active', 'Active'],
+  ])(
+    'submitting under %s and moving to %s before the reply ends on %s',
+    async (before, during, after) => {
+      const reply = deferred();
+      createTask.mockReturnValue(reply.promise);
+      await renderApp();
+      userEvent.click(button(before));
+
+      addTask('Call mom');
+      userEvent.click(button(during));
+      await act(async () =>
+        reply.resolve({ id: 9, title: 'Call mom', completed: false })
+      );
+
+      expect(titles()).toContain('Call mom');
+      expect(button(after)).toHaveAttribute('aria-pressed', 'true');
+    }
+  );
 
   test('a failed add under Completed keeps the filter', async () => {
     createTask.mockRejectedValue(httpError(500));

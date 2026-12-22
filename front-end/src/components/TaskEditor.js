@@ -8,6 +8,7 @@ export default function TaskEditor({
   isBusy,
   runOnce,
   onSave,
+  onFailedUnseen,
   onCancel,
 }) {
   const [text, setText] = useState(task.title);
@@ -34,7 +35,12 @@ export default function TaskEditor({
       try {
         await onSave(title);
       } catch (failure) {
-        setError(describeFailure(failure, 'save the new title'));
+        // Changing the filter can hide this row, and its error, while saving.
+        if (input.current) {
+          setError(describeFailure(failure, 'save the new title'));
+        } else {
+          onFailedUnseen(failure);
+        }
       }
     });
   }

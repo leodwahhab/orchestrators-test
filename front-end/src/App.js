@@ -5,6 +5,7 @@ import TaskForm from './components/TaskForm';
 import TaskList from './components/TaskList';
 import { describeFailure, isTaskGone } from './errorMessages';
 import { isFocusLost } from './focus';
+import useBusy from './hooks/useBusy';
 import useFocusAfterRowLeaves from './hooks/useFocusAfterRowLeaves';
 import useTasks from './hooks/useTasks';
 
@@ -16,6 +17,8 @@ const MATCHES = {
 
 export default function App() {
   const { tasks, loadStatus, reload, add, update, remove } = useTasks();
+  // Held here, not in the rows, so that hiding a row does not unlock it.
+  const { isBusy, runOnce } = useBusy();
   const [filter, setFilter] = useState('all');
   const [failure, setFailure] = useState('');
   const addField = useRef(null);
@@ -72,6 +75,10 @@ export default function App() {
     }
   }
 
+  function handleRenameFailedUnseen({ title }, error) {
+    setFailure(describeFailure(error, `rename "${title}"`));
+  }
+
   async function handleDelete({ id, title }) {
     setFailure('');
     try {
@@ -112,8 +119,11 @@ export default function App() {
             tasks={visibleTasks}
             filter={filter}
             hasTasks={tasks.length > 0}
+            isBusy={isBusy}
+            runOnce={runOnce}
             onToggle={handleToggle}
             onRename={handleRename}
+            onRenameFailedUnseen={handleRenameFailedUnseen}
             onDelete={handleDelete}
           />
         </section>

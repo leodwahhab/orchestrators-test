@@ -1,24 +1,27 @@
 import { useRef, useState } from 'react';
 
-// Runs one async action at a time and ignores calls made meanwhile. The ref
-// does the blocking, because state updates too late to stop a double click.
+// Runs one async action per key at a time and ignores calls made meanwhile.
+// The ref does the blocking, because state updates too late to stop a double
+// click.
 export default function useBusy() {
-  const isRunning = useRef(false);
-  const [isBusy, setIsBusy] = useState(false);
+  const running = useRef(new Set());
+  const [busyKeys, setBusyKeys] = useState([]);
 
-  async function run(action) {
-    if (isRunning.current) {
+  const isBusy = (key) => busyKeys.includes(key);
+
+  async function runOnce(key, action) {
+    if (running.current.has(key)) {
       return;
     }
-    isRunning.current = true;
-    setIsBusy(true);
+    running.current.add(key);
+    setBusyKeys([...running.current]);
     try {
       await action();
     } finally {
-      isRunning.current = false;
-      setIsBusy(false);
+      running.current.delete(key);
+      setBusyKeys([...running.current]);
     }
   }
 
-  return [isBusy, run];
+  return { isBusy, runOnce };
 }

@@ -1,13 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { isFocusLost } from '../focus';
-import useBusy from '../hooks/useBusy';
 import { rowId } from '../hooks/useFocusAfterRowLeaves';
 import ConfirmDelete from './ConfirmDelete';
 import TaskEditor from './TaskEditor';
 
-export default function TaskItem({ task, onToggle, onRename, onDelete }) {
+export default function TaskItem({
+  task,
+  isBusy,
+  runOnce,
+  onToggle,
+  onRename,
+  onRenameFailedUnseen,
+  onDelete,
+}) {
   const [mode, setMode] = useState('view');
-  const [isBusy, runOnce] = useBusy();
   const editButton = useRef(null);
   const deleteButton = useRef(null);
   const previousMode = useRef(mode);
@@ -48,6 +54,7 @@ export default function TaskItem({ task, onToggle, onRename, onDelete }) {
             await onRename(task, title);
             setMode('view');
           }}
+          onFailedUnseen={(error) => onRenameFailedUnseen(task, error)}
           onCancel={close}
         />
       </li>
