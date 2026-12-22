@@ -4,7 +4,7 @@ import { BLANK_TITLE_MESSAGE } from '../messages';
 
 export const checkboxId = (id) => `task-${id}-done`;
 
-function TaskItem({ task, onUpdate, onRemove }) {
+function TaskItem({ task, onUpdate, onRemove, rowsJustMoved }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
@@ -49,6 +49,8 @@ function TaskItem({ task, onUpdate, onRemove }) {
   }
 
   function remove() {
+    // Delete has no confirmation or undo, so a stray second click must not count.
+    if (rowsJustMoved()) return;
     run(() => onRemove(task.id), deleteRef);
   }
 

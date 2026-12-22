@@ -49,20 +49,30 @@ export function useTasks() {
     load();
   }, [load]);
 
+  // No answer to a change: it may be saved all the same, so ask what the server
+  // has now. The error still reaches the form or row that sent it.
+  const recheck = useCallback(
+    (error) => {
+      if (error.unsure) load();
+      throw error;
+    },
+    [load],
+  );
+
   const add = useCallback(
     async (title) => {
       setNotice('');
-      const saved = await createTask(title);
+      const saved = await createTask(title).catch(recheck);
       apply((current) => upsert(current, saved));
     },
-    [apply],
+    [apply, recheck],
   );
 
   const update = useCallback(
     async (task, changesToSave) => {
       setNotice('');
       try {
-        const saved = await updateTask(task.id, changesToSave);
+        const saved = await updateTask(task.id, changesToSave).catch(recheck);
         apply((current) => replace(current, saved));
       } catch (error) {
         if (error.status !== 404) throw error;
@@ -71,20 +81,20 @@ export function useTasks() {
         load();
       }
     },
-    [apply, load],
+    [apply, load, recheck],
   );
 
   const remove = useCallback(
     async (id) => {
       setNotice('');
       try {
-        await deleteTask(id);
+        await deleteTask(id).catch(recheck);
       } catch (error) {
         if (error.status !== 404) throw error;
       }
       apply((current) => current.filter((task) => task.id !== id));
     },
-    [apply],
+    [apply, recheck],
   );
 
   return { tasks, loaded, loading, loadError, notice, load, add, update, remove };

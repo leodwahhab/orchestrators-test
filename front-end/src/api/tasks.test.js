@@ -1,4 +1,13 @@
-import { UNREACHABLE_MESSAGE, createTask, deleteTask, fetchTasks, updateTask } from './tasks';
+import {
+  TIMEOUT_MESSAGE,
+  TIMEOUT_MS,
+  UNREACHABLE_MESSAGE,
+  UNSURE_MESSAGE,
+  createTask,
+  deleteTask,
+  fetchTasks,
+  updateTask,
+} from './tasks';
 
 const originalFetch = global.fetch;
 
@@ -27,6 +36,7 @@ const problem = (status, detail) =>
 
 test('sends each request as the contract says', async () => {
   const json = { 'Content-Type': 'application/json' };
+  const signal = expect.any(AbortSignal);
   fetch
     .mockResolvedValueOnce(reply(200, [task]))
     .mockResolvedValueOnce(reply(201, task))
@@ -41,11 +51,11 @@ test('sends each request as the contract says', async () => {
   await expect(deleteTask(1)).resolves.toBeUndefined();
 
   expect(fetch.mock.calls).toEqual([
-    ['/api/tasks', { method: 'GET' }],
-    ['/api/tasks', { method: 'POST', headers: json, body: '{"title":"Buy milk"}' }],
-    ['/api/tasks/1', { method: 'PATCH', headers: json, body: '{"done":true}' }],
-    ['/api/tasks/1', { method: 'PATCH', headers: json, body: '{"title":"Buy oat milk"}' }],
-    ['/api/tasks/1', { method: 'DELETE' }],
+    ['/api/tasks', { method: 'GET', signal }],
+    ['/api/tasks', { method: 'POST', signal, headers: json, body: '{"title":"Buy milk"}' }],
+    ['/api/tasks/1', { method: 'PATCH', signal, headers: json, body: '{"done":true}' }],
+    ['/api/tasks/1', { method: 'PATCH', signal, headers: json, body: '{"title":"Buy oat milk"}' }],
+    ['/api/tasks/1', { method: 'DELETE', signal }],
   ]);
 });
 
@@ -85,4 +95,58 @@ test.each([
   fetch.mockResolvedValueOnce(response);
 
   await expect(fetchTasks()).rejects.toThrow(UNREACHABLE_MESSAGE);
+});
+
+describe('a server that does not answer', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  // Settles only when the request is aborted, as a real fetch does.
+  const never = (signal) =>
+    new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(new Error('aborted')));
+    });
+  const hang = (path, { signal }) => never(signal);
+
+  const calls = [
+    ['loading', () => fetchTasks(), TIMEOUT_MESSAGE, false],
+    ['adding', () => createTask('x'), UNSURE_MESSAGE, true],
+    ['updating', () => updateTask(1, { done: true }), UNSURE_MESSAGE, true],
+    ['deleting', () => deleteTask(1), UNSURE_MESSAGE, true],
+  ];
+
+  test.each(calls)('%s gives up after the time limit', async (_name, call, message, unsure) => {
+    fetch.mockImplementation(hang);
+    const failed = jest.fn();
+    const done = call().catch(failed);
+
+    jest.advanceTimersByTime(TIMEOUT_MS - 1);
+    await Promise.resolve();
+    expect(failed).not.toHaveBeenCalled();
+
+    jest.advanceTimersByTime(1);
+    await done;
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({ message, unsure }));
+  });
+
+  test('gives up when the answer starts but its body never ends', async () => {
+    fetch.mockImplementation(async (path, { signal }) => ({
+      ...reply(200, []),
+      json: () => never(signal),
+    }));
+    const result = fetchTasks().catch((error) => error);
+
+    await Promise.resolve();
+    jest.advanceTimersByTime(TIMEOUT_MS);
+
+    await expect(result).resolves.toMatchObject({ message: TIMEOUT_MESSAGE });
+  });
+
+  test('leaves no timer behind after an answer', async () => {
+    fetch.mockResolvedValueOnce(reply(204));
+
+    await deleteTask(1);
+
+    expect(jest.getTimerCount()).toBe(0);
+  });
 });

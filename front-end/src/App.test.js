@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
+import { SETTLE_MS } from './components/TaskList';
 import {
   ApiError,
   UNREACHABLE_MESSAGE,
@@ -405,5 +406,29 @@ describe('deleting a task', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(UNREACHABLE_MESSAGE);
     expect(checkbox('Buy milk')).toBeInTheDocument();
     expect(button('Delete Buy milk')).toBeEnabled();
+  });
+
+  test('a second click right after a row disappears deletes nothing else', async () => {
+    const realNow = Date.now;
+    let elapsed = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + elapsed);
+    const bread = { id: 3, title: 'Buy bread', done: false };
+    await renderWith([milk, dog, bread]);
+    deleteTask.mockResolvedValue();
+
+    userEvent.click(button('Delete Buy milk'));
+    await waitFor(() => expect(titles()).toEqual(['Walk the dog', 'Buy bread']));
+    // The next row is now where the pointer is.
+    userEvent.click(button('Delete Walk the dog'));
+
+    expect(deleteTask).toHaveBeenCalledTimes(1);
+    expect(button('Delete Walk the dog')).toBeEnabled();
+
+    elapsed = SETTLE_MS;
+    userEvent.click(button('Delete Walk the dog'));
+
+    await waitFor(() => expect(titles()).toEqual(['Buy bread']));
+    expect(deleteTask).toHaveBeenLastCalledWith(2);
+    clock.mockRestore();
   });
 });
