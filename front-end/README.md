@@ -1,70 +1,43 @@
-# Getting Started with Create React App
+# Todo list: front end
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+One page to add, edit, complete, delete and filter tasks. It is built with React (Create React App) and plain CSS, and keeps no data itself: everything is saved through the API in `../back-end`. The API contract is in [docs/architecture.md](../docs/architecture.md).
 
-## Available Scripts
+## Run it
 
-In the project directory, you can run:
+You need Node 26 and the back end running on `http://127.0.0.1:8080`.
 
-### `npm start`
+```powershell
+npm ci
+npm start      # then open http://127.0.0.1:3000
+```
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+The page is served on this computer only, because `.env` sets `HOST=127.0.0.1`.
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+To use other ports, set these variables before starting:
 
-### `npm test`
+```powershell
+$env:PORT = '3090'
+$env:REACT_APP_API_URL = 'http://127.0.0.1:8090'   # no slash at the end
+npm start
+```
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+The back end must allow the page's address, or every request fails. See "Running and configuring it" in the architecture document. `REACT_APP_API_URL` is read when the command starts, so restart after changing it.
 
-### `npm run build`
+## Test and build
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+```powershell
+$env:CI = 'true'      # run once instead of watching for changes
+npm test
+npm run build         # output in build/
+```
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+## Where things are
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
-
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+| Path in `src/` | What it does |
+|---|---|
+| `App.js` | Page layout, filter, count and page-level messages |
+| `components/` | Add form, filter, list and task rows |
+| `hooks/useTasks.js` | The task list and every change to it |
+| `hooks/useFocusAfterRowLeaves.js` | Moves the focus when a row disappears |
+| `api/tasks.js` | Requests to the API |
+| `taskTitle.js` | Title rules, the same as in the API |
