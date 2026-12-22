@@ -1,8 +1,373 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import App from './App';
+import {
+  ApiError,
+  UNREACHABLE_MESSAGE,
+  createTask,
+  deleteTask,
+  fetchTasks,
+  updateTask,
+} from './api/tasks';
 
-test('renders learn react link', () => {
+jest.mock('./api/tasks', () => ({
+  ...jest.requireActual('./api/tasks'),
+  fetchTasks: jest.fn(),
+  createTask: jest.fn(),
+  updateTask: jest.fn(),
+  deleteTask: jest.fn(),
+}));
+
+const milk = { id: 1, title: 'Buy milk', done: false };
+const dog = { id: 2, title: 'Walk the dog', done: true };
+
+// A request the test answers by hand, to look at the screen while it runs.
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function renderWith(tasks) {
+  fetchTasks.mockResolvedValueOnce(tasks);
   render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText('New task')).toBeEnabled());
+}
+
+const newTask = () => screen.getByLabelText('New task');
+const addButton = () => screen.getByRole('button', { name: /add task|adding/i });
+const button = (name) => screen.getByRole('button', { name });
+const checkbox = (name) => screen.getByRole('checkbox', { name });
+const titles = () =>
+  within(screen.getByRole('list', { name: 'Tasks' }))
+    .queryAllByRole('checkbox')
+    .map((box) => box.labels[0].textContent);
+
+describe('loading the list', () => {
+  test('shows a loading state, then the saved tasks in order', async () => {
+    const request = deferred();
+    fetchTasks.mockReturnValueOnce(request.promise);
+    render(<App />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading your tasks');
+    expect(newTask()).toBeDisabled();
+    expect(screen.queryByText(/no tasks yet/i)).not.toBeInTheDocument();
+
+    request.resolve([milk, dog]);
+
+    expect(await screen.findByRole('checkbox', { name: 'Buy milk' })).not.toBeChecked();
+    expect(checkbox('Walk the dog')).toBeChecked();
+    expect(titles()).toEqual(['Buy milk', 'Walk the dog']);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  test('shows a friendly message when there are no tasks', async () => {
+    await renderWith([]);
+
+    expect(screen.getByText(/no tasks yet/i)).toBeInTheDocument();
+  });
+
+  test('a failed load shows an error with Retry, never the empty state', async () => {
+    fetchTasks.mockRejectedValueOnce(new ApiError());
+    render(<App />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNREACHABLE_MESSAGE);
+    expect(screen.queryByText(/no tasks yet/i)).not.toBeInTheDocument();
+    expect(newTask()).toBeDisabled();
+
+    fetchTasks.mockResolvedValueOnce([milk]);
+    userEvent.click(button('Retry'));
+
+    expect(await screen.findByRole('checkbox', { name: 'Buy milk' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(newTask()).toHaveFocus();
+  });
+
+  test('a failed retry keeps the error and focuses Retry again', async () => {
+    fetchTasks.mockRejectedValue(new ApiError());
+    render(<App />);
+
+    userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+
+    await waitFor(() => expect(button('Retry')).toHaveFocus());
+    expect(screen.getByRole('alert')).toHaveTextContent(UNREACHABLE_MESSAGE);
+    expect(fetchTasks).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('adding a task', () => {
+  test('adds it only after the server confirms, without double adds', async () => {
+    await renderWith([]);
+    const request = deferred();
+    createTask.mockReturnValueOnce(request.promise);
+
+    userEvent.type(newTask(), '  Buy milk  ');
+    userEvent.click(addButton());
+
+    expect(newTask()).toBeDisabled();
+    expect(addButton()).toBeDisabled();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    userEvent.click(addButton());
+
+    request.resolve(milk);
+
+    expect(await screen.findByRole('checkbox', { name: 'Buy milk' })).toBeInTheDocument();
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(createTask).toHaveBeenCalledWith('Buy milk');
+    expect(newTask()).toHaveValue('');
+    expect(newTask()).toHaveFocus();
+  });
+
+  test('Enter adds the task', async () => {
+    await renderWith([]);
+    createTask.mockResolvedValueOnce(milk);
+
+    userEvent.type(newTask(), 'Buy milk{enter}');
+
+    expect(await screen.findByRole('checkbox', { name: 'Buy milk' })).toBeInTheDocument();
+  });
+
+  test.each(['', '   '])('rejects the blank title "%s" without calling the server', async (text) => {
+    await renderWith([]);
+
+    if (text) userEvent.type(newTask(), text);
+    userEvent.click(addButton());
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Title is required');
+    expect(newTask()).toHaveAttribute('aria-invalid', 'true');
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['Title must be at most 200 characters', new ApiError('Title must be at most 200 characters', 400)],
+    [UNREACHABLE_MESSAGE, new ApiError(UNREACHABLE_MESSAGE, 500)],
+  ])('shows "%s" and keeps the typed text', async (message, failure) => {
+    await renderWith([]);
+    createTask.mockRejectedValueOnce(failure);
+
+    userEvent.type(newTask(), 'Buy milk');
+    userEvent.click(addButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(newTask()).toHaveValue('Buy milk');
+    expect(newTask()).toBeEnabled();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+});
+
+describe('marking done', () => {
+  test('changes the box only after the server confirms', async () => {
+    await renderWith([milk]);
+    const request = deferred();
+    updateTask.mockReturnValueOnce(request.promise);
+
+    userEvent.click(checkbox('Buy milk'));
+
+    expect(checkbox('Buy milk')).not.toBeChecked();
+    expect(checkbox('Buy milk')).toBeDisabled();
+    expect(button('Edit Buy milk')).toBeDisabled();
+    expect(button('Delete Buy milk')).toBeDisabled();
+
+    request.resolve({ ...milk, done: true });
+
+    await waitFor(() => expect(checkbox('Buy milk')).toBeChecked());
+    expect(checkbox('Buy milk')).toBeEnabled();
+    expect(updateTask).toHaveBeenCalledWith({ id: 1, title: 'Buy milk', done: true });
+  });
+
+  test('can be undone', async () => {
+    await renderWith([dog]);
+    updateTask.mockResolvedValueOnce({ ...dog, done: false });
+
+    userEvent.click(checkbox('Walk the dog'));
+
+    await waitFor(() => expect(checkbox('Walk the dog')).not.toBeChecked());
+    expect(updateTask).toHaveBeenCalledWith({ id: 2, title: 'Walk the dog', done: false });
+  });
+
+  test('a failure shows an error and leaves the task as it was', async () => {
+    await renderWith([milk]);
+    updateTask.mockRejectedValueOnce(new ApiError());
+
+    userEvent.click(checkbox('Buy milk'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNREACHABLE_MESSAGE);
+    expect(checkbox('Buy milk')).not.toBeChecked();
+    expect(checkbox('Buy milk')).toBeEnabled();
+  });
+
+  test('a task that is gone (404) shows a message and reloads the list', async () => {
+    await renderWith([milk, dog]);
+    updateTask.mockRejectedValueOnce(new ApiError('Task not found', 404));
+    fetchTasks.mockResolvedValueOnce([dog]);
+
+    userEvent.click(checkbox('Buy milk'));
+
+    await waitFor(() => expect(titles()).toEqual(['Walk the dog']));
+    expect(screen.getByRole('alert')).toHaveTextContent('“Buy milk”: Task not found');
+    expect(fetchTasks).toHaveBeenCalledTimes(2);
+  });
+
+  test('a failed reload after a 404 offers Retry and keeps the list', async () => {
+    await renderWith([milk]);
+    updateTask.mockRejectedValueOnce(new ApiError('Task not found', 404));
+    fetchTasks.mockRejectedValueOnce(new ApiError());
+
+    userEvent.click(checkbox('Buy milk'));
+
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(checkbox('Buy milk')).toBeInTheDocument();
+    expect(screen.queryByText(/no tasks yet/i)).not.toBeInTheDocument();
+  });
+
+  test('a task added while the list reloads is not lost', async () => {
+    await renderWith([milk]);
+    updateTask.mockRejectedValueOnce(new ApiError('Task not found', 404));
+    const staleReload = deferred();
+    fetchTasks.mockReturnValueOnce(staleReload.promise).mockResolvedValueOnce([dog]);
+    createTask.mockResolvedValueOnce(dog);
+
+    userEvent.click(checkbox('Buy milk'));
+    await waitFor(() => expect(fetchTasks).toHaveBeenCalledTimes(2));
+    userEvent.type(newTask(), 'Walk the dog{enter}');
+    await screen.findByRole('checkbox', { name: 'Walk the dog' });
+    staleReload.resolve([]);
+
+    await waitFor(() => expect(titles()).toEqual(['Walk the dog']));
+    expect(fetchTasks).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('editing a title', () => {
+  const openEditor = () => {
+    userEvent.click(button('Edit Buy milk'));
+    return screen.getByLabelText('New title for Buy milk');
+  };
+
+  test('Enter saves and returns focus to Edit', async () => {
+    await renderWith([milk]);
+    const request = deferred();
+    updateTask.mockReturnValueOnce(request.promise);
+
+    const input = openEditor();
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('Buy milk');
+    userEvent.clear(input);
+    userEvent.type(input, 'Buy oat milk{enter}');
+
+    expect(input).toBeDisabled();
+    expect(button('Save Buy milk')).toBeDisabled();
+
+    request.resolve({ ...milk, title: 'Buy oat milk' });
+
+    await waitFor(() => expect(button('Edit Buy oat milk')).toHaveFocus());
+    expect(checkbox('Buy oat milk')).toBeInTheDocument();
+    expect(updateTask).toHaveBeenCalledWith({ id: 1, title: 'Buy oat milk', done: false });
+  });
+
+  test('Escape cancels without saving and returns focus to Edit', async () => {
+    await renderWith([milk]);
+
+    userEvent.type(openEditor(), ' and eggs{esc}');
+
+    expect(checkbox('Buy milk')).toBeInTheDocument();
+    expect(button('Edit Buy milk')).toHaveFocus();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  test('saving an unchanged title closes the editor without a request', async () => {
+    await renderWith([milk]);
+
+    openEditor();
+    userEvent.click(button('Save Buy milk'));
+
+    expect(checkbox('Buy milk')).toBeInTheDocument();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  test('rejects a blank title without calling the server', async () => {
+    await renderWith([milk]);
+
+    const input = openEditor();
+    userEvent.clear(input);
+    userEvent.type(input, '   {enter}');
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Title is required');
+    expect(input).toHaveFocus();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  test('a failed save keeps the typed text in the editor', async () => {
+    await renderWith([milk]);
+    updateTask.mockRejectedValueOnce(new ApiError('Title must be at most 200 characters', 400));
+
+    const input = openEditor();
+    userEvent.type(input, ' and eggs{enter}');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('at most 200 characters');
+    expect(input).toHaveValue('Buy milk and eggs');
+    expect(input).toBeEnabled();
+    expect(input).toHaveFocus();
+
+    userEvent.click(button('Cancel editing Buy milk'));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(checkbox('Buy milk')).toBeInTheDocument();
+  });
+});
+
+describe('deleting a task', () => {
+  test('removes it after the server confirms and moves focus to the next task', async () => {
+    await renderWith([milk, dog]);
+    const request = deferred();
+    deleteTask.mockReturnValueOnce(request.promise);
+
+    userEvent.click(button('Delete Buy milk'));
+
+    expect(checkbox('Buy milk')).toBeInTheDocument();
+    expect(button('Delete Buy milk')).toBeDisabled();
+    userEvent.click(button('Delete Buy milk'));
+
+    request.resolve();
+
+    await waitFor(() => expect(titles()).toEqual(['Walk the dog']));
+    expect(checkbox('Walk the dog')).toHaveFocus();
+    expect(deleteTask).toHaveBeenCalledTimes(1);
+    expect(deleteTask).toHaveBeenCalledWith(1);
+  });
+
+  test('deleting the last task shows the empty state and focuses the input', async () => {
+    await renderWith([milk]);
+    deleteTask.mockResolvedValueOnce();
+
+    userEvent.click(button('Delete Buy milk'));
+
+    expect(await screen.findByText(/no tasks yet/i)).toBeInTheDocument();
+    expect(newTask()).toHaveFocus();
+  });
+
+  test('a task already gone (404) is removed without an error', async () => {
+    await renderWith([milk]);
+    deleteTask.mockRejectedValueOnce(new ApiError('Task not found', 404));
+
+    userEvent.click(button('Delete Buy milk'));
+
+    expect(await screen.findByText(/no tasks yet/i)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('a failure keeps the task and shows an error', async () => {
+    await renderWith([milk]);
+    deleteTask.mockRejectedValueOnce(new ApiError());
+
+    userEvent.click(button('Delete Buy milk'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNREACHABLE_MESSAGE);
+    expect(checkbox('Buy milk')).toBeInTheDocument();
+    expect(button('Delete Buy milk')).toBeEnabled();
+  });
 });
