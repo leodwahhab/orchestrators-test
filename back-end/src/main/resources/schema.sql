@@ -1,0 +1,6 @@
+-- H2 counts UTF-16 units, so 120 code points may need 240.
+CREATE TABLE IF NOT EXISTS task (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  title VARCHAR(240) NOT NULL,
+  completed BOOLEAN DEFAULT FALSE NOT NULL
+);
