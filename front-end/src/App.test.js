@@ -10,6 +10,8 @@ const MILK = { id: 3, title: 'Buy milk', completed: false };
 const BILLS = { id: 2, title: 'Pay bills', completed: true };
 const PLANTS = { id: 1, title: 'Water plants', completed: false };
 
+const LONG_TITLE = 'a'.repeat(120);
+
 const button = (name) => screen.getByRole('button', { name });
 const checkbox = (name) => screen.getByRole('checkbox', { name });
 const addField = () => screen.getByLabelText('What do you need to do?');
@@ -356,6 +358,18 @@ describe('editing', () => {
     expect(titles()).toContain('Buy milk');
   });
 
+  test('shortens a long title in that message', async () => {
+    const reply = deferred();
+    updateTask.mockReturnValue(reply.promise);
+    await renderApp([{ ...MILK, title: LONG_TITLE }, BILLS]);
+
+    userEvent.type(rename(LONG_TITLE, 'Buy bread'), '{enter}');
+    userEvent.click(button('Completed'));
+    await act(async () => reply.reject(httpError(500)));
+
+    await announced('alert', /^We couldn't rename "a{20}…"\./);
+  });
+
   test('does not take focus back from a user who moved on', async () => {
     const reply = deferred();
     updateTask.mockReturnValue(reply.promise);
@@ -395,6 +409,25 @@ describe('completing', () => {
 
     await act(async () => reply.resolve({ ...MILK, completed: true }));
     expect(checkbox('Buy milk')).toBeChecked();
+  });
+
+  test.each([
+    ['a'.repeat(20), 'a'.repeat(20)],
+    ['a'.repeat(21), `${'a'.repeat(20)}…`],
+    ['😀'.repeat(120), `${'😀'.repeat(20)}…`],
+    ['Call the dentist to move it', 'Call the dentist to…'],
+    ['👨‍👩‍👧‍👦'.repeat(21), `${'👨‍👩‍👧‍👦'.repeat(20)}…`],
+  ])('quotes %s in a failure as %s', async (title, quoted) => {
+    updateTask.mockRejectedValue(httpError(500));
+    await renderApp([{ ...MILK, title }]);
+
+    userEvent.click(checkbox(title));
+
+    expect(
+      await screen.findByText(
+        `We couldn't update "${quoted}". Something went wrong on the server. Please try again.`
+      )
+    ).toBeVisible();
   });
 
   test('keeps the last confirmed state after a failure', async () => {
@@ -448,6 +481,15 @@ describe('deleting', () => {
 
     userEvent.click(button('Confirm delete Buy milk'));
     await waitFor(() => expect(titles()).not.toContain('Buy milk'));
+  });
+
+  test('shortens a long title in the failure message', async () => {
+    deleteTask.mockRejectedValue(httpError(500));
+    await renderApp([{ ...MILK, title: LONG_TITLE }]);
+
+    confirmDelete(LONG_TITLE);
+
+    await announced('alert', /^We couldn't delete "a{20}…"\./);
   });
 
   test('ignores Cancel and Escape while deleting', async () => {
