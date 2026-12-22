@@ -1,6 +1,5 @@
--- H2 counts VARCHAR length in UTF-16 units: 120 emoji take 240.
 CREATE TABLE IF NOT EXISTS task (
-  id        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  title     VARCHAR(240) NOT NULL,
-  completed BOOLEAN DEFAULT FALSE NOT NULL
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,   -- without AUTOINCREMENT, SQLite can reuse a deleted id
+  title     TEXT    NOT NULL,                    -- length is checked in TaskInput
+  completed BOOLEAN NOT NULL DEFAULT FALSE
 );

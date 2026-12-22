@@ -33,4 +33,5 @@ build/
 .vscode/
 
 ### Local database ###
-/data/
+/data/*
+!/data/.gitkeep

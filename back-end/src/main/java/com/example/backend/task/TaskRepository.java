@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -29,9 +28,10 @@ class TaskRepository {
 	}
 
 	Task create(String title) {
-		var keyHolder = new GeneratedKeyHolder();
-		jdbc.sql("INSERT INTO task (title) VALUES (:title)").param("title", title).update(keyHolder, "id");
-		return new Task(keyHolder.getKeyAs(Long.class), title, false);
+		return jdbc.sql("INSERT INTO task (title) VALUES (:title) RETURNING id, title, completed")
+			.param("title", title)
+			.query(Task.class)
+			.single();
 	}
 
 	/**

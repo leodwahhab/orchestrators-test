@@ -52,7 +52,7 @@ Front end, from `front-end/`: `npm test -- --watchAll=false`
 
 ## Where the data is stored
 
-Tasks are saved in `back-end/data/`, which Git ignores. The file grows a little with each change (about 15 KB with 200 tasks) and does not shrink, because old space is not reused: reusing it could lose recent tasks if the process is killed. To start over, stop the back end and delete that folder; this deletes all tasks. Only one back end can use the folder at a time; a second one fails to start.
+Tasks are saved in `back-end/data/todo.db`, which Git ignores. To start over, stop the back end and delete the `todo.db*` files, which deletes all tasks. Keep the `data` folder: the back end does not start without it. Do not delete a `todo.db-journal` file on its own, because it may be needed to recover your tasks. Run only one back end at a time.
 
 ## Use another back-end port
 
