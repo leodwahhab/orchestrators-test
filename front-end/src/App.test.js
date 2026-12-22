@@ -17,6 +17,7 @@ const addField = () => screen.getByLabelText('What do you need to do?');
 const editField = (title) => screen.getByLabelText(`Title of ${title}`);
 const shownTitles = () =>
   screen.queryAllByRole('listitem').map((row) => within(row).getByText(/\S/, { selector: 'span' }).textContent);
+const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent);
 const lastBody = () => JSON.parse(fetch.mock.calls[fetch.mock.calls.length - 1][1].body);
 
 /** Renders the app with a loaded list; later requests get `responses` in order. */
@@ -155,6 +156,7 @@ describe('adding a task', () => {
     ['the API is down', () => Promise.resolve(proxyError()), /couldn’t save this task/i],
     ['there is no response', () => Promise.reject(new TypeError('x')), /couldn’t save this task/i],
     ['the API rejects the title', () => Promise.resolve(problem(400, 'Not that.')), 'Not that.'],
+    ['the API breaks', () => Promise.resolve(problem(500, 'Oops.')), /couldn’t save this task/i],
   ])('keeps the text when %s', async (_, respond, message) => {
     await renderWith([bills]);
     fetch.mockImplementationOnce(respond);
@@ -261,6 +263,27 @@ describe('editing a task', () => {
     expect(editField('Buy milk')).toHaveValue('Buy milk now');
     expect(editField('Buy milk')).not.toHaveAttribute('readonly');
   });
+
+  test.each([
+    [400, 'Not that.'],
+    [500, /couldn’t save your change/i],
+  ])('explains a %i, using the API detail only for a 400', async (status, message) => {
+    await renderWith([milk], problem(status, 'Not that.'));
+    userEvent.click(button('Edit Buy milk'));
+    userEvent.type(editField('Buy milk'), '{enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  });
+
+  test('does not take focus back from a user who moved on while saving', async () => {
+    const response = deferred();
+    await renderWith([milk], response.promise);
+    userEvent.click(button('Edit Buy milk'));
+    userEvent.type(editField('Buy milk'), '{enter}');
+    addField().focus();
+    await act(async () => response.resolve(jsonResponse(200, milk)));
+    expect(button('Edit Buy milk')).toBeInTheDocument();
+    expect(addField()).toHaveFocus();
+  });
 });
 
 describe('deleting a task', () => {
@@ -297,6 +320,17 @@ describe('deleting a task', () => {
     deleteTask('Buy milk');
     expect(await screen.findByText('Nothing to do yet')).toBeInTheDocument();
     expect(addField()).toHaveFocus();
+  });
+
+  test.each([
+    ['edited', 'Edit Pay bills', () => editField('Pay bills')],
+    ['confirmed for deletion', 'Delete Pay bills', () => button('Cancel deleting Pay bills')],
+  ])('moves focus into a neighbour that is being %s', async (_, open, getTarget) => {
+    await renderWith([milk, bills], noContent);
+    userEvent.click(button(open));
+    deleteTask('Buy milk');
+    await waitFor(() => expect(screen.queryByText('Buy milk')).not.toBeInTheDocument());
+    expect(getTarget()).toHaveFocus();
   });
 
   test('does not take focus from a user who moved on', async () => {
@@ -354,8 +388,33 @@ describe('a task that no longer exists', () => {
     // A failed action keeps the message; the next successful one clears it.
     userEvent.click(checkbox('Pay bills'));
     expect(await screen.findByText(/couldn’t update/i)).toBeInTheDocument();
-    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(alerts()).toContain(message);
     userEvent.click(checkbox('Pay bills'));
-    await waitFor(() => expect(screen.queryByText(message)).not.toBeInTheDocument());
+    await waitFor(() => expect(alerts()).toEqual([]));
+  });
+
+  test.each([
+    [
+      'adding',
+      jsonResponse(201, plants),
+      () => userEvent.type(addField(), 'Water plants{enter}'),
+      ['Water plants', 'Pay bills'],
+    ],
+    [
+      'deleting',
+      { ok: true, status: 204 },
+      () => {
+        userEvent.click(button('Delete Pay bills'));
+        userEvent.click(button('Confirm delete Pay bills'));
+      },
+      [],
+    ],
+  ])('stops being mentioned after %s another task', async (_, response, action, titles) => {
+    await renderWith([milk, bills], problem(404, 'Task not found.'), response);
+    userEvent.click(checkbox('Buy milk'));
+    await screen.findByRole('alert');
+    action();
+    await waitFor(() => expect(shownTitles()).toEqual(titles));
+    expect(alerts()).toEqual([]);
   });
 });
