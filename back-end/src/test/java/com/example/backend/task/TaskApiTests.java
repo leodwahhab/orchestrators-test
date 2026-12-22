@@ -2,6 +2,8 @@ package com.example.backend.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.stream.Collectors;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -132,6 +134,32 @@ class TaskApiTests {
 		expectProblem(send(HttpMethod.PUT, "/api/tasks/" + id, body), HttpStatus.BAD_REQUEST, "Done is required");
 
 		expectTasks("[{\"id\":%d,\"title\":\"Unchanged\",\"done\":false}]".formatted(id));
+	}
+
+	// no-break spaces, zero-width characters, soft hyphen, fillers, blank Braille, variation selector
+	@ParameterizedTest
+	@ValueSource(strings = { "\u00a0\u00a0", "\u2007\u202f", "\u200b", "\u200c\u200d\u2060\ufeff", "\u00ad",
+			" \u200b \u00a0 ", "\u3164", "\u2800", "\ufe0f", "\u0001" })
+	void titleThatLooksBlankIsRejected(String title) {
+		long id = create("Unchanged");
+		// JSON unicode escapes, so that control characters arrive as valid JSON
+		String escaped = title.chars().mapToObj("\\u%04x"::formatted).collect(Collectors.joining());
+
+		expectProblem(send(HttpMethod.POST, "/api/tasks", "{\"title\":\"" + escaped + "\"}"),
+				HttpStatus.BAD_REQUEST, "Title is required");
+		expectProblem(send(HttpMethod.PUT, "/api/tasks/" + id, "{\"title\":\"" + escaped + "\",\"done\":true}"),
+				HttpStatus.BAD_REQUEST, "Title is required");
+
+		expectTasks("[{\"id\":%d,\"title\":\"Unchanged\",\"done\":false}]".formatted(id));
+	}
+
+	// a family emoji joined by U+200D, a red heart with a variation selector, a word with a zero-width space
+	@ParameterizedTest
+	@ValueSource(strings = { "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67", "\u2764\ufe0f", "a\u200bb", "." })
+	void titleWithSomethingVisibleIsKeptAsTyped(String title) {
+		send(HttpMethod.POST, "/api/tasks", "{\"title\":\"" + title + "\"}")
+				.expectStatus().isCreated()
+				.expectBody().jsonPath("$.title").isEqualTo(title);
 	}
 
 	@Test
