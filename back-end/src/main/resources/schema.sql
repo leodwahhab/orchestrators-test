@@ -3,3 +3,7 @@ create table if not exists task (
 	title varchar(200) not null,
 	done boolean not null default false
 );
+
+-- A title has at most 200 characters, but an emoji takes two units of the column.
+-- Also widens databases created before this change.
+alter table task alter column title set data type varchar(400);

@@ -17,7 +17,8 @@ class Task {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
-	@Column(nullable = false, length = MAX_TITLE_LENGTH)
+	// Twice the limit: the database counts a character outside the basic plane (an emoji) as two
+	@Column(nullable = false, length = 2 * MAX_TITLE_LENGTH)
 	private String title;
 
 	@Column(nullable = false)

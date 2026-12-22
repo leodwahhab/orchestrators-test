@@ -199,6 +199,24 @@ class TaskApiTests {
 		expectTasks("[]");
 	}
 
+	// U+1F600 is one character that Java and the database store as two units
+	@Test
+	void anEmojiCountsAsOneCharacterTowardsTheLimit() {
+		String title = "\ud83d\ude00".repeat(200);
+
+		long id = create(title);
+		send(HttpMethod.PUT, "/api/tasks/" + id, "{\"title\":\"" + title + "\",\"done\":true}")
+				.expectStatus().isOk();
+		expectTasks("[{\"id\":%d,\"title\":\"%s\",\"done\":true}]".formatted(id, title));
+
+		String tooLong = title + "\ud83d\ude00";
+		String detail = "Title must be at most 200 characters";
+		expectProblem(send(HttpMethod.POST, "/api/tasks", "{\"title\":\"" + tooLong + "\"}"),
+				HttpStatus.BAD_REQUEST, detail);
+		expectProblem(send(HttpMethod.PUT, "/api/tasks/" + id, "{\"title\":\"" + tooLong + "\",\"done\":true}"),
+				HttpStatus.BAD_REQUEST, detail);
+	}
+
 	private long create(String title) {
 		send(HttpMethod.POST, "/api/tasks", "{\"title\":\"" + title + "\"}").expectStatus().isCreated();
 		return jdbc.queryForObject("select max(id) from task", Long.class);

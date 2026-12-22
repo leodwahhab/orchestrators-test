@@ -49,7 +49,7 @@ class TaskService {
 			throw badRequest("Title is required");
 		}
 		String stripped = title.strip();
-		if (stripped.length() > Task.MAX_TITLE_LENGTH) {
+		if (stripped.codePointCount(0, stripped.length()) > Task.MAX_TITLE_LENGTH) {
 			throw badRequest("Title must be at most " + Task.MAX_TITLE_LENGTH + " characters");
 		}
 		return stripped;
