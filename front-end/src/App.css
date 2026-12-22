@@ -1,38 +1,400 @@
-.App {
+.app {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: clamp(1.5rem, 6vw, 4rem) 1rem 4rem;
+}
+
+.app-header {
+  margin-bottom: 1.75rem;
+}
+
+.app-header h1 {
+  font-size: clamp(2.25rem, 9vw, 3.25rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.app-header p {
+  margin-top: 0.375rem;
+  color: var(--ink-soft);
+}
+
+.panel {
+  border-radius: calc(var(--radius) + 6px);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(59 37 71 / 6%), 0 12px 32px -12px rgb(59 37 71 / 16%);
+}
+
+/* Controls */
+
+.button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem 0.875rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button-primary {
+  padding-inline: 1.375rem;
+  background: var(--sun);
+  font-weight: 700;
+}
+
+.button-primary:hover {
+  background: var(--sun-strong);
+}
+
+.button-quiet {
+  color: var(--ink-soft);
+}
+
+.button-quiet:hover {
+  background: var(--page);
+  color: var(--ink);
+}
+
+.button-delete:hover {
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+
+.button-danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.button-danger:hover {
+  background: var(--danger-strong);
+}
+
+.button:disabled,
+.button[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.text-field {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0.5rem 0.875rem;
+  border: 2px solid var(--field-border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.text-field::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+.text-field:focus-visible {
+  border-color: var(--ink);
+  outline-offset: 0;
+}
+
+.text-field[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.text-field:disabled {
+  opacity: 0.6;
+}
+
+.text-field:read-only:not(:disabled) {
+  background: var(--page);
+}
+
+.error-message {
+  color: var(--danger);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* Add form */
+
+.add-form {
+  margin-bottom: 1.5rem;
+}
+
+.add-form label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-weight: 700;
+}
+
+.add-form-row {
+  display: flex;
+  gap: 0.625rem;
+}
+
+.add-form .error-message {
+  margin-top: 0.5rem;
+}
+
+/* Messages that take the place of the list */
+
+.notice {
+  position: sticky;
+  z-index: 1;
+  top: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.875rem 1.125rem;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: #fff;
+}
+
+/* One line at most, so the notice never outgrows the scroll padding in index.css. */
+.notice-title {
+  display: inline-block;
+  max-width: calc(100% - 1.5em);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 3rem 1.25rem;
+  color: var(--ink-soft);
+}
+
+.spinner {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 3px solid var(--line);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.empty,
+.load-error {
+  padding: 2.5rem 1.5rem 2.75rem;
   text-align: center;
 }
 
-.App-logo {
-  height: 40vmin;
-  pointer-events: none;
+.empty h2,
+.load-error h2 {
+  font-size: 1.375rem;
+  letter-spacing: -0.01em;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .App-logo {
-    animation: App-logo-spin infinite 20s linear;
-  }
+.empty p,
+.load-error p {
+  margin-top: 0.375rem;
+  color: var(--ink-soft);
 }
 
-.App-header {
-  background-color: #282c34;
-  min-height: 100vh;
+.load-error .button {
+  margin-top: 1.25rem;
+}
+
+.empty-illustration {
+  width: 160px;
+  margin-bottom: 0.75rem;
+}
+
+.empty-illustration .sun {
+  fill: var(--sun);
+}
+
+.empty-illustration .sheet {
+  fill: var(--surface);
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+.empty-illustration .lines {
+  fill: none;
+  stroke: var(--ink);
+  stroke-linecap: round;
+  stroke-width: 3;
+}
+
+/* Task list */
+
+.task-list {
+  margin: 0;
+  padding: 0.375rem 0;
+  /* An empty string, unlike `none`, keeps the list semantics in Safari. */
+  list-style-type: '';
+}
+
+.task {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  padding: 0.5rem 0.75rem 0.5rem 0.5rem;
+}
+
+.task + .task {
+  border-top: 1px solid var(--line);
+}
+
+.task-label {
+  display: flex;
+  flex: 1 1 14rem;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.task-title {
+  min-width: 0;
+  padding: 0.6rem 0.5rem 0.6rem 0.25rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.task-completed .task-title {
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
+/* The box is the full touch target; the visible circle is drawn inside it. */
+.task-checkbox {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  border-radius: var(--radius);
+  appearance: none;
+  cursor: pointer;
+}
+
+.task-checkbox:focus-visible {
+  outline-offset: -3px;
+}
+
+.task-checkbox::before {
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--field-border);
+  border-radius: 50%;
+  background: center / 20px no-repeat;
+  content: '';
+}
+
+.task-label:hover .task-checkbox::before {
+  border-color: var(--done);
+}
+
+.task-checkbox:checked::before {
+  border-color: var(--done);
+  background-color: var(--done);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M4 9.5l3.5 3.5L14 5.5' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.task[aria-busy='true'] .task-checkbox::before {
+  opacity: 0.5;
+}
+
+.task-actions {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.edit-form {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+  padding-left: 0.25rem;
+}
+
+.edit-form .text-field {
+  flex: 1 1 14rem;
+}
+
+.confirm-delete {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  font-size: calc(10px + 2vmin);
-  color: white;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+  border-radius: var(--radius);
+  background: var(--danger-tint);
 }
 
-.App-link {
-  color: #61dafb;
+.confirm-delete p {
+  font-weight: 600;
 }
 
-@keyframes App-logo-spin {
-  from {
-    transform: rotate(0deg);
+.task > .error-message {
+  flex: 1 0 100%;
+  padding: 0.25rem 0.5rem 0.375rem;
+}
+
+/* On narrow screens the actions go below the title, lined up with its text. */
+@media (max-width: 30rem) {
+  .task-label {
+    flex-basis: 100%;
   }
-  to {
-    transform: rotate(360deg);
+
+  .task-title {
+    padding-bottom: 0;
+  }
+
+  .task-actions {
+    margin-left: 0;
+  }
+
+  .task > .task-actions {
+    margin-left: 34px;
+  }
+
+  .confirm-delete {
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+  }
+
+  .confirm-delete p {
+    flex-basis: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 4s;
+  }
+}
+
+/* High-contrast mode drops background colours, so use the native checkbox. */
+@media (forced-colors: active) {
+  .task-checkbox {
+    appearance: auto;
+  }
+
+  .task-checkbox::before {
+    content: none;
+  }
+
+  .button,
+  .panel {
+    border: 1px solid;
   }
 }

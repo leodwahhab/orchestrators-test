@@ -5,7 +5,7 @@ Implements `docs/requirements.md`. Section 4 is the contract between front end a
 ## 1. Architecture
 
 ```
-Browser -> CRA dev server 127.0.0.1:3000 --/api proxy--> Spring Boot 127.0.0.1:8080 -> H2 file back-end/data/
+Browser -> CRA dev server 127.0.0.1:3000 --/api proxy--> Spring Boot 127.0.0.1:8080 -> SQLite file in back-end/data/
 ```
 
 Two local processes. The browser only talks to port 3000, so there is one origin and no CORS. The back end owns the rules and the data; the front end repeats the title check only for quick feedback.
@@ -14,7 +14,7 @@ Two local processes. The browser only talks to port 3000, so there is one origin
 
 | Need | Choice | Why | Rejected |
 |---|---|---|---|
-| Storage | H2 2.5 in file mode (`com.h2database:h2`, runtime scope) (V) | Embedded, nothing to install, version managed by Boot | PostgreSQL in Docker: an install step for one user. SQLite: driver not managed by Boot. JSON file: we would write our own locking |
+| Storage | SQLite (`org.xerial:sqlite-jdbc`, runtime scope, no version: Boot manages it) (V) | Embedded, nothing to install, keeps every saved task when killed, small file | H2, our first choice: loses saved tasks or grows without limit (section 5). PostgreSQL in Docker: an install step for one user. JSON file: we would write our own crash safety |
 | Data access | `spring-boot-starter-jdbc` with `JdbcClient` (V) | One table, five short SQL statements | JPA, Spring Data JDBC: more concepts than one table needs |
 | Schema | `schema.sql` with `CREATE TABLE IF NOT EXISTS` (V) | One table | Flyway: add it when the schema first changes |
 | Validation | Hand-written, about 30 lines | `@Size` counts UTF-16 units, and default JSON binding hides missing versus null and wrong types | `spring-boot-starter-validation` |
@@ -34,16 +34,16 @@ Back end, package `com.example.backend.task`:
 - `Task`: record `(long id, String title, boolean completed)`; also the response body.
 - `TaskController`: the endpoints. Bodies are read as `Map<String, Object>`, which keeps missing, null and wrong type distinguishable.
 - `TaskInput`: turns that map into valid values or throws `InvalidTaskException`. All title rules live here.
-- `TaskRepository`: the SQL, through `JdbcClient`.
+- `TaskRepository`: the SQL, through `JdbcClient`. Create with `INSERT ... RETURNING id, title, completed`: SQLite returns generated keys as `Integer`, so `getKeyAs(Long.class)` fails (V).
 - `ApiExceptionHandler`: `@RestControllerAdvice` extending `ResponseEntityExceptionHandler`. Maps invalid input to 400, unknown task to 404, and anything else to a logged 500.
 
 There is no service class: it would only forward calls.
 
 ```sql
 CREATE TABLE IF NOT EXISTS task (
-  id        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  title     VARCHAR(240) NOT NULL,          -- H2 counts UTF-16 units: 120 emoji = 240 (V)
-  completed BOOLEAN DEFAULT FALSE NOT NULL
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,   -- without AUTOINCREMENT, SQLite can reuse a deleted id
+  title     TEXT    NOT NULL,                    -- length is checked in TaskInput
+  completed BOOLEAN NOT NULL DEFAULT FALSE
 );
 ```
 
@@ -96,6 +96,8 @@ A simple emoji counts as 1; combined ones (families, flags, skin tones) count as
 - PATCH changes only the fields sent, in one SQL `UPDATE`. The last write wins per field, so renaming in one tab does not undo completing in another.
 - If the body is invalid and the task is also unknown, the answer is 400.
 
+- POST and PATCH accept only `application/json`; anything else, HTML forms included, is 415.
+
 **Errors.** Content type `application/problem+json`, always with these fields; clients must tolerate extra ones:
 
 ```json
@@ -126,19 +128,27 @@ If both fields are invalid, report the title. One exception to the format: Tomca
 spring.application.name=back-end
 server.address=127.0.0.1
 server.port=8080
-spring.datasource.url=jdbc:h2:file:./data/todo;WRITE_DELAY=0
-spring.datasource.username=sa
-spring.datasource.password=
+spring.datasource.url=jdbc:sqlite:./data/todo.db
+spring.datasource.hikari.maximum-pool-size=1
 spring.sql.init.mode=always
 spring.mvc.problemdetails.enabled=true
 management.endpoints.web.exposure.include=health
 ```
 
-- **`WRITE_DELAY=0` is required.** With H2's default, killing the process right after saving lost tasks in 3 of 3 runs; with this setting, 0 of 3 (V).
-- **Database location:** `back-end/data/`, relative to the working directory, so always start from `back-end/`. Add `/data/` to `back-end/.gitignore`.
-- **Actuator:** health only. Do not enable the H2 console.
-- **Test isolation:** put `spring.datasource.url=jdbc:h2:mem:${random.uuid}` in `src/test/resources/config/application.properties`. It overrides that one property and keeps the rest, and tests never create `data/` (V). A file at `src/test/resources/application.properties` would replace the main one instead.
-- **No CORS configuration.** Other websites cannot read our responses, and their JSON, PATCH and DELETE requests fail the browser's preflight.
+- **Why not H2.** Kill tests, comparing the data after restart with every confirmed change (V):
+
+  | Setup | Database alone: wrong after kill | Real app: wrong after kill | Largest file (database alone, about 6,000 changes) |
+  |---|---|---|---|
+  | H2, `WRITE_DELAY=0` | 50 of 70 | 8 of 64 | 5.5 MB |
+  | H2, also `REUSE_SPACE=FALSE` | 0 of 70 | 0 of 16 | 90 MB, about 15 KB per change |
+  | SQLite, default settings | 0 of 70 | 0 of 64 | 40 KB |
+
+- **SQLite settings.** Keep its defaults (`synchronous=FULL`, rollback journal). One pooled connection makes requests take turns, which avoids "database is locked" errors inside the app and keeps the in-memory test database in one piece. 300 simultaneous creates and 300 updates all succeeded (V).
+- **Database location:** `back-end/data/todo.db`, relative to the working directory, so always start from `back-end/`. SQLite does not create the folder and the app fails to start without it (V), so commit an empty `data/.gitkeep` and put `/data/*` and `!/data/.gitkeep` in `back-end/.gitignore`. Never delete a `todo.db-journal` file: SQLite may need it to recover.
+- **Native access.** Java 25 warns that the driver loads a native library. In `pom.xml`, set `<jvmArguments>--enable-native-access=ALL-UNNAMED</jvmArguments>` in the `spring-boot-maven-plugin` configuration. The warning still appears in tests and is harmless.
+- **Actuator:** health only.
+- **Test isolation:** put `spring.datasource.url=jdbc:sqlite::memory:` in `src/test/resources/config/application.properties`. It overrides that one property and keeps the rest, and tests never touch `data/` (V). A file at `src/test/resources/application.properties` would replace the main one instead.
+- **No CORS configuration.** Other websites cannot read our responses, and their JSON, PATCH and DELETE requests fail the browser's preflight. HTML forms need no preflight, and Spring would also fill a `Map` body from a form and create a task. So POST and PATCH must declare `consumes = MediaType.APPLICATION_JSON_VALUE`; a form then gets 415 (V).
 
 `front-end/.env` (committed): `HOST=127.0.0.1` and `PORT=3000`. `front-end/src/setupProxy.js` (V):
 
@@ -174,9 +184,9 @@ If 8080 is taken, set `SERVER_PORT` for the back end and `API_TARGET` for the fr
 
 ## 7. Testing
 
-- **Back end:** `@SpringBootTest` with `@AutoConfigureMockMvc` against in-memory H2, covering every row of the section 4 tables. Include 120 and 121 emoji, a non-breaking space as the whole title, partial updates, ordering, and an unchanged task after a rejected PATCH. Clear the table before each test.
+- **Back end:** `@SpringBootTest` with `@AutoConfigureMockMvc` against in-memory SQLite, covering every row of the section 4 tables. Include 120 and 121 emoji, a non-breaking space as the whole title, partial updates, ordering, an unchanged task after a rejected PATCH, and a form POST answered with 415. Clear the table before each test.
 - **Front end:** React Testing Library with `global.fetch` mocked, covering each user story's main flow, load failure and retry, failed saves that keep typed text, 404 removal, adding unavailable until loaded, focus moves, double submission, and title rules. `user-event` is v13: calls are synchronous and there is no `setup()`. No MSW: the CRA Jest setup is old and one mocked function is enough.
-- **QA, on the running app:** persistence across a normal stop and a killed process, 320 px layout, keyboard use, an automated accessibility check, 200 tasks, and two tabs.
+- **QA, on the running app:** persistence across a normal stop and a killed process (let the app run for over a minute with some changes, then save and kill at once; repeat several times), 320 px layout, keyboard use, an automated accessibility check, 200 tasks, and two tabs.
 
 ## 8. Risks
 
@@ -185,4 +195,5 @@ If 8080 is taken, set `SERVER_PORT` for the back end and `API_TARGET` for the fr
 | CRA is unmaintained and `npm install` reports vulnerabilities in it | Accepted for local use; do not run `npm audit fix --force`. Moving to Vite is a separate proposal |
 | No login | Both servers listen on loopback only. The dev server does not check the `Host` header in this setup, so a DNS-rebinding site could in theory reach the API; accepted for a local todo list |
 | A phone cannot open the app while it is loopback-only | Phone layout is checked by emulation. Real phone access needs a stakeholder decision |
-| Two back ends on one database file | H2 locks the file, so the second fails to start (V) |
+| Two back ends on one database file, on different ports | SQLite allows it and both can write (V). A clash could return a 500, but run only one |
+| SQLite uses a native library | The driver bundles it for common Windows, macOS and Linux systems; we tested Windows only |
