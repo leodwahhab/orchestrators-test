@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isFocusLost } from '../focus';
+import { BLANK_TITLE_MESSAGE } from '../messages';
 
 function AddTaskForm({ disabled, inputRef, onAdd }) {
   const [title, setTitle] = useState('');
@@ -17,11 +18,18 @@ function AddTaskForm({ disabled, inputRef, onAdd }) {
     }
   }, [busy, inputRef]);
 
+  function handleChange(event) {
+    setTitle(event.target.value);
+    if (error === BLANK_TITLE_MESSAGE && event.target.value.trim()) {
+      setError('');
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     const trimmed = title.trim();
     if (!trimmed) {
-      setError('Title is required');
+      setError(BLANK_TITLE_MESSAGE);
       inputRef.current.focus();
       return;
     }
@@ -47,7 +55,7 @@ function AddTaskForm({ disabled, inputRef, onAdd }) {
           type="text"
           autoComplete="off"
           value={title}
-          onChange={(event) => setTitle(event.target.value)}
+          onChange={handleChange}
           disabled={disabled || busy}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? 'new-task-error' : undefined}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isFocusLost } from '../focus';
+import { BLANK_TITLE_MESSAGE } from '../messages';
 
 export const checkboxId = (id) => `task-${id}-done`;
 
@@ -64,11 +65,18 @@ function TaskItem({ task, onUpdate, onRemove }) {
     focusNext.current = editRef;
   }
 
+  function handleChange(event) {
+    setDraft(event.target.value);
+    if (error === BLANK_TITLE_MESSAGE && event.target.value.trim()) {
+      setError('');
+    }
+  }
+
   function save(event) {
     event.preventDefault();
     const title = draft.trim();
     if (!title) {
-      setError('Title is required');
+      setError(BLANK_TITLE_MESSAGE);
       focusNext.current = inputRef;
       return;
     }
@@ -105,7 +113,7 @@ function TaskItem({ task, onUpdate, onRemove }) {
             type="text"
             autoComplete="off"
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={handleChange}
             disabled={busy}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}

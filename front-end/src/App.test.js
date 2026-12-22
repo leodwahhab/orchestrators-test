@@ -142,6 +142,18 @@ describe('adding a task', () => {
     expect(createTask).not.toHaveBeenCalled();
   });
 
+  test('drops the blank title message once a title is typed', async () => {
+    await renderWith([]);
+    userEvent.click(addButton());
+
+    userEvent.type(newTask(), ' ');
+    expect(screen.getByRole('alert')).toHaveTextContent('Title is required');
+
+    userEvent.type(newTask(), 'B');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(newTask()).not.toHaveAttribute('aria-invalid');
+  });
+
   test.each([
     ['Title must be at most 200 characters', new ApiError('Title must be at most 200 characters', 400)],
     [UNREACHABLE_MESSAGE, new ApiError(UNREACHABLE_MESSAGE, 500)],
@@ -299,6 +311,18 @@ describe('editing a title', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Title is required');
     expect(input).toHaveFocus();
     expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  test('drops the blank title message once a new title is typed', async () => {
+    await renderWith([milk]);
+    const input = openEditor();
+    userEvent.clear(input);
+    userEvent.type(input, '{enter}');
+    expect(screen.getByRole('alert')).toHaveTextContent('Title is required');
+
+    userEvent.type(input, 'B');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   test('a failed save keeps the typed text in the editor', async () => {
