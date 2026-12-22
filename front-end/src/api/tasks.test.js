@@ -31,17 +31,20 @@ test('sends each request as the contract says', async () => {
     .mockResolvedValueOnce(reply(200, [task]))
     .mockResolvedValueOnce(reply(201, task))
     .mockResolvedValueOnce(reply(200, task))
+    .mockResolvedValueOnce(reply(200, task))
     .mockResolvedValueOnce(reply(204));
 
   await expect(fetchTasks()).resolves.toEqual([task]);
   await expect(createTask('Buy milk')).resolves.toEqual(task);
-  await expect(updateTask(task)).resolves.toEqual(task);
+  await expect(updateTask(1, { done: true })).resolves.toEqual(task);
+  await expect(updateTask(1, { title: 'Buy oat milk' })).resolves.toEqual(task);
   await expect(deleteTask(1)).resolves.toBeUndefined();
 
   expect(fetch.mock.calls).toEqual([
     ['/api/tasks', { method: 'GET' }],
     ['/api/tasks', { method: 'POST', headers: json, body: '{"title":"Buy milk"}' }],
-    ['/api/tasks/1', { method: 'PUT', headers: json, body: '{"title":"Buy milk","done":false}' }],
+    ['/api/tasks/1', { method: 'PATCH', headers: json, body: '{"done":true}' }],
+    ['/api/tasks/1', { method: 'PATCH', headers: json, body: '{"title":"Buy oat milk"}' }],
     ['/api/tasks/1', { method: 'DELETE' }],
   ]);
 });
@@ -52,7 +55,7 @@ test.each([
 ])('uses the detail of a %i problem', async (status, detail) => {
   fetch.mockResolvedValueOnce(problem(status, detail));
 
-  await expect(updateTask(task)).rejects.toMatchObject({ message: detail, status });
+  await expect(updateTask(1, { done: true })).rejects.toMatchObject({ message: detail, status });
 });
 
 test.each([

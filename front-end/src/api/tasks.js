@@ -59,8 +59,10 @@ export async function createTask(title) {
   return readJson(response, isTask);
 }
 
-export async function updateTask({ id, title, done }) {
-  const response = await request(`/api/tasks/${id}`, 'PUT', { title, done });
+// `changes` holds only what the user changed, { title } or { done }, so an
+// out-of-date screen cannot overwrite the other field.
+export async function updateTask(id, changes) {
+  const response = await request(`/api/tasks/${id}`, 'PATCH', changes);
   return readJson(response, isTask);
 }
 

@@ -62,7 +62,7 @@ export function useTasks() {
     async (task, changesToSave) => {
       setNotice('');
       try {
-        const saved = await updateTask({ ...task, ...changesToSave });
+        const saved = await updateTask(task.id, changesToSave);
         apply((current) => replace(current, saved));
       } catch (error) {
         if (error.status !== 404) throw error;
