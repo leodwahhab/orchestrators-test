@@ -38,14 +38,6 @@ export default function App() {
     }
   }, [loadStatus]);
 
-  useEffect(() => {
-    // The message can push the focused control off screen, or cover it.
-    // (jsdom has no scrollIntoView.)
-    if (failure && !isFocusLost()) {
-      document.activeElement.scrollIntoView?.({ block: 'nearest' });
-    }
-  }, [failure]);
-
   function handleRetry() {
     hasRetried.current = true;
     reload();

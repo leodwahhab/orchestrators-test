@@ -5,7 +5,10 @@ const MAX_QUOTED_LENGTH = 20;
 
 // Keeps messages short: they stay on screen, above the list.
 export function quoteTitle(title) {
-  const characters = [...title];
+  // Segments keep joined emoji whole. Older browsers cut by code point.
+  const characters = Intl.Segmenter
+    ? Array.from(new Intl.Segmenter().segment(title), ({ segment }) => segment)
+    : [...title];
   if (characters.length <= MAX_QUOTED_LENGTH) {
     return `"${title}"`;
   }
