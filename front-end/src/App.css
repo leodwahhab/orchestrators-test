@@ -149,7 +149,16 @@
   border-radius: var(--radius);
   background: var(--ink);
   color: #fff;
-  overflow-wrap: anywhere;
+}
+
+/* One line at most, so the notice never outgrows the scroll padding in index.css. */
+.notice-title {
+  display: inline-block;
+  max-width: calc(100% - 1.5em);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
 }
 
 .loading {
@@ -378,6 +387,10 @@
 @media (forced-colors: active) {
   .task-checkbox {
     appearance: auto;
+  }
+
+  .task-checkbox::before {
+    content: none;
   }
 
   .button,

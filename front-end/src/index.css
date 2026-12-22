@@ -19,8 +19,8 @@
 }
 
 html {
-  /* Keeps focused controls clear of the sticky notice. */
-  scroll-padding: 6rem 0 1rem;
+  /* Keeps focused controls clear of the sticky notice, which is at most three lines tall. */
+  scroll-padding: 8rem 0 1rem;
 }
 
 body {

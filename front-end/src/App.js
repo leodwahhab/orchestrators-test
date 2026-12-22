@@ -99,7 +99,7 @@ export default function App() {
 
       {missingTask && (
         <p key={missingTask.id} className="notice" role="alert">
-          “{missingTask.title}” no longer exists, so it was removed from your list.
+          “<span className="notice-title">{missingTask.title}</span>” no longer exists, so it was removed from your list.
         </p>
       )}
 
