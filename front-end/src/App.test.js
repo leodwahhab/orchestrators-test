@@ -431,4 +431,76 @@ describe('deleting a task', () => {
     expect(deleteTask).toHaveBeenLastCalledWith(2);
     clock.mockRestore();
   });
+
+  describe('the other controls of a row that has just moved', () => {
+    const bread = { id: 3, title: 'Buy bread', done: false };
+    let now;
+    let clock;
+
+    beforeEach(() => {
+      now = 1000;
+      clock = jest.spyOn(performance, 'now').mockImplementation(() => now);
+      deleteTask.mockResolvedValue();
+    });
+    afterEach(() => clock.mockRestore());
+
+    async function deleteMilk() {
+      userEvent.click(button('Delete Buy milk'));
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Delete Buy milk' })).not.toBeInTheDocument(),
+      );
+    }
+
+    test.each([
+      ['checkbox', () => checkbox('Buy bread')],
+      ['title', () => screen.getByText('Buy bread')],
+    ])('a click on the %s does not tick the task', async (_name, target) => {
+      await renderWith([milk, bread]);
+      updateTask.mockResolvedValueOnce({ ...bread, done: true });
+      await deleteMilk();
+
+      userEvent.click(target());
+
+      expect(updateTask).not.toHaveBeenCalled();
+      expect(checkbox('Buy bread')).not.toBeChecked();
+
+      now += SETTLE_MS;
+      userEvent.click(target());
+
+      await waitFor(() => expect(checkbox('Buy bread')).toBeChecked());
+      expect(updateTask).toHaveBeenCalledTimes(1);
+    });
+
+    test('a click on Edit does not open the editor', async () => {
+      await renderWith([milk, bread]);
+      await deleteMilk();
+
+      userEvent.click(button('Edit Buy bread'));
+
+      expect(screen.queryByLabelText('New title for Buy bread')).not.toBeInTheDocument();
+
+      now += SETTLE_MS;
+      userEvent.click(button('Edit Buy bread'));
+
+      expect(screen.getByLabelText('New title for Buy bread')).toBeInTheDocument();
+    });
+
+    test('clicks on Save and Cancel leave an open editor alone', async () => {
+      await renderWith([milk, bread]);
+      userEvent.click(button('Edit Buy bread'));
+      userEvent.type(screen.getByLabelText('New title for Buy bread'), ' rolls');
+      await deleteMilk();
+
+      userEvent.click(button('Cancel editing Buy bread'));
+      userEvent.click(button('Save Buy bread'));
+
+      expect(screen.getByLabelText('New title for Buy bread')).toHaveValue('Buy bread rolls');
+      expect(updateTask).not.toHaveBeenCalled();
+
+      now += SETTLE_MS;
+      userEvent.click(button('Cancel editing Buy bread'));
+
+      expect(checkbox('Buy bread')).toBeInTheDocument();
+    });
+  });
 });
