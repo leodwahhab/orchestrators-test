@@ -575,6 +575,21 @@ describe('double clicks', () => {
     await waitFor(() => expect(titles()).toEqual(['Walk the dog']));
   });
 
+  test('counts both quick clicks on the same control', async () => {
+    await renderWith([milk]);
+    updateTask
+      .mockResolvedValueOnce({ ...milk, done: true })
+      .mockResolvedValueOnce({ ...milk, done: false });
+
+    click(checkbox('Buy milk'));
+    await waitFor(() => expect(checkbox('Buy milk')).toBeChecked());
+    now += 200;
+    click(checkbox('Buy milk'));
+
+    await waitFor(() => expect(checkbox('Buy milk')).not.toBeChecked());
+    expect(updateTask).toHaveBeenCalledTimes(2);
+  });
+
   test('does not hold back a quick click somewhere else', async () => {
     await cancelAnEdit();
     updateTask.mockResolvedValueOnce({ ...dog, done: false });
