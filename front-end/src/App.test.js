@@ -397,9 +397,9 @@ describe('deleting a task', () => {
   });
 
   test('a second click right after a row disappears deletes nothing else', async () => {
-    const realNow = Date.now;
-    let elapsed = 0;
-    const clock = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + elapsed);
+    // Time stands still until the test moves it.
+    let now = 1000;
+    const clock = jest.spyOn(performance, 'now').mockImplementation(() => now);
     const bread = { id: 3, title: 'Buy bread', done: false };
     await renderWith([milk, dog, bread]);
     deleteTask.mockResolvedValue();
@@ -412,7 +412,7 @@ describe('deleting a task', () => {
     expect(deleteTask).toHaveBeenCalledTimes(1);
     expect(button('Delete Walk the dog')).toBeEnabled();
 
-    elapsed = SETTLE_MS;
+    now += SETTLE_MS;
     userEvent.click(button('Delete Walk the dog'));
 
     await waitFor(() => expect(titles()).toEqual(['Buy bread']));
