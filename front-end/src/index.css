@@ -12,12 +12,20 @@
   --danger-dark: #8f1d20;
   --danger-soft: #fdeeed;
   --radius: 10px;
+  --failure-top: 0.75rem;
+  --failure-max-height: min(8rem, 50vh);
 
   color: var(--text);
   background: var(--page);
   font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system,
     Roboto, 'Helvetica Neue', sans-serif;
   line-height: 1.5;
+
+  /* Keeps a control that receives focus clear of the sticky failure message. */
+  scroll-padding-block: calc(
+      var(--failure-top) + var(--failure-max-height) + 0.75rem
+    )
+    1rem;
 }
 
 *,
@@ -201,11 +209,13 @@ h1 {
 /* Stays in sight when the failed change was far down a long list. */
 .failure {
   position: sticky;
-  top: 0.75rem;
+  top: var(--failure-top);
   z-index: 1;
 }
 
 .failure p {
+  max-height: var(--failure-max-height);
+  overflow-y: auto;
   margin-bottom: 1rem;
   padding: 0.75rem 1rem;
   border: 1px solid var(--danger);
@@ -289,12 +299,6 @@ h1 {
   border-top: 1px solid var(--line);
 }
 
-/* Keeps a control that receives focus clear of the sticky message. */
-.task input,
-.task button {
-  scroll-margin-block: 8rem 1rem;
-}
-
 /* Delayed, so that quick replies do not make the row flicker. */
 .task-busy {
   opacity: 0.6;
@@ -345,7 +349,8 @@ h1 {
 
 .task-actions {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 0.25rem;
 }
 

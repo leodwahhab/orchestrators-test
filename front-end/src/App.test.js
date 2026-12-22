@@ -397,6 +397,42 @@ describe('completing', () => {
     expect(checkbox('Buy milk')).toBeChecked();
   });
 
+  test.each([
+    ['a'.repeat(20), 'a'.repeat(20)],
+    ['a'.repeat(21), `${'a'.repeat(20)}…`],
+    ['😀'.repeat(120), `${'😀'.repeat(20)}…`],
+    ['Call the dentist to move it', 'Call the dentist to…'],
+  ])('quotes %s in a failure as %s', async (title, quoted) => {
+    updateTask.mockRejectedValue(httpError(500));
+    await renderApp([{ ...MILK, title }]);
+
+    userEvent.click(checkbox(title));
+
+    expect(
+      await screen.findByText(
+        `We couldn't update "${quoted}". Something went wrong on the server. Please try again.`
+      )
+    ).toBeVisible();
+  });
+
+  test('keeps the focused control in view when a failure appears', async () => {
+    const scrolled = [];
+    Element.prototype.scrollIntoView = function scrollIntoView() {
+      scrolled.push(this);
+    };
+    try {
+      updateTask.mockRejectedValue(httpError(500));
+      await renderApp();
+
+      userEvent.click(checkbox('Buy milk'));
+      await announced('alert', /couldn't update/i);
+
+      expect(scrolled).toEqual([checkbox('Buy milk')]);
+    } finally {
+      delete Element.prototype.scrollIntoView;
+    }
+  });
+
   test('keeps the last confirmed state after a failure', async () => {
     updateTask.mockRejectedValueOnce(httpError(500));
     await renderApp();

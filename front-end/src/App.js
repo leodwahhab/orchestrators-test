@@ -3,7 +3,7 @@ import LoadError from './components/LoadError';
 import TaskFilter from './components/TaskFilter';
 import TaskForm from './components/TaskForm';
 import TaskList from './components/TaskList';
-import { describeFailure, isTaskGone } from './errorMessages';
+import { describeFailure, isTaskGone, quoteTitle } from './errorMessages';
 import { isFocusLost } from './focus';
 import useBusy from './hooks/useBusy';
 import useFocusAfterRowLeaves from './hooks/useFocusAfterRowLeaves';
@@ -38,6 +38,14 @@ export default function App() {
     }
   }, [loadStatus]);
 
+  useEffect(() => {
+    // The message can push the focused control off screen, or cover it.
+    // (jsdom has no scrollIntoView.)
+    if (failure && !isFocusLost()) {
+      document.activeElement.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [failure]);
+
   function handleRetry() {
     hasRetried.current = true;
     reload();
@@ -59,7 +67,7 @@ export default function App() {
     try {
       await update(id, { completed: !completed });
     } catch (error) {
-      setFailure(describeFailure(error, `update "${title}"`));
+      setFailure(describeFailure(error, `update ${quoteTitle(title)}`));
     }
   }
 
@@ -76,7 +84,7 @@ export default function App() {
   }
 
   function handleRenameFailedUnseen({ title }, error) {
-    setFailure(describeFailure(error, `rename "${title}"`));
+    setFailure(describeFailure(error, `rename ${quoteTitle(title)}`));
   }
 
   async function handleDelete({ id, title }) {
@@ -84,7 +92,7 @@ export default function App() {
     try {
       await remove(id);
     } catch (error) {
-      setFailure(describeFailure(error, `delete "${title}"`));
+      setFailure(describeFailure(error, `delete ${quoteTitle(title)}`));
     }
   }
 
