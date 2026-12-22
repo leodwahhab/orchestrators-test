@@ -1,7 +1,8 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import { SETTLE_MS } from './components/TaskList';
+import { DOUBLE_CLICK_MS, DOUBLE_CLICK_PX } from './hooks/useDoubleClickGuard';
 import {
   ApiError,
   UNREACHABLE_MESSAGE,
@@ -18,6 +19,11 @@ jest.mock('./api/tasks', () => ({
   updateTask: jest.fn(),
   deleteTask: jest.fn(),
 }));
+
+// The test DOM has no layout, so every click is at the same point. A click meant
+// for another part of the screen says so, or it is read as a double click.
+const ELSEWHERE = { clientX: 300 };
+const FURTHER = { clientX: 600 };
 
 const milk = { id: 1, title: 'Buy milk', done: false };
 const dog = { id: 2, title: 'Walk the dog', done: true };
@@ -308,7 +314,7 @@ describe('editing a title', () => {
     await renderWith([milk]);
 
     openEditor();
-    userEvent.click(button('Save Buy milk'));
+    userEvent.click(button('Save Buy milk'), ELSEWHERE);
 
     expect(checkbox('Buy milk')).toBeInTheDocument();
     expect(updateTask).not.toHaveBeenCalled();
@@ -350,7 +356,7 @@ describe('editing a title', () => {
     expect(input).toBeEnabled();
     expect(input).toHaveFocus();
 
-    userEvent.click(button('Cancel editing Buy milk'));
+    userEvent.click(button('Cancel editing Buy milk'), ELSEWHERE);
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(checkbox('Buy milk')).toBeInTheDocument();
@@ -418,8 +424,8 @@ describe('deleting a task', () => {
 
     userEvent.click(button('Delete Buy milk'));
     await waitFor(() => expect(titles()).toEqual(['Walk the dog', 'Buy bread']));
-    // The next row is now where the pointer is.
-    userEvent.click(button('Delete Walk the dog'));
+    // Also with the pointer moved, as after a slow answer from the server.
+    userEvent.click(button('Delete Walk the dog'), ELSEWHERE);
 
     expect(deleteTask).toHaveBeenCalledTimes(1);
     expect(button('Delete Walk the dog')).toBeEnabled();
@@ -459,7 +465,7 @@ describe('deleting a task', () => {
       updateTask.mockResolvedValueOnce({ ...bread, done: true });
       await deleteMilk();
 
-      userEvent.click(target());
+      userEvent.click(target(), ELSEWHERE);
 
       expect(updateTask).not.toHaveBeenCalled();
       expect(checkbox('Buy bread')).not.toBeChecked();
@@ -475,7 +481,7 @@ describe('deleting a task', () => {
       await renderWith([milk, bread]);
       await deleteMilk();
 
-      userEvent.click(button('Edit Buy bread'));
+      userEvent.click(button('Edit Buy bread'), ELSEWHERE);
 
       expect(screen.queryByLabelText('New title for Buy bread')).not.toBeInTheDocument();
 
@@ -487,12 +493,14 @@ describe('deleting a task', () => {
 
     test('clicks on Save and Cancel leave an open editor alone', async () => {
       await renderWith([milk, bread]);
-      userEvent.click(button('Edit Buy bread'));
-      userEvent.type(screen.getByLabelText('New title for Buy bread'), ' rolls');
+      userEvent.click(button('Edit Buy bread'), FURTHER);
+      userEvent.type(screen.getByLabelText('New title for Buy bread'), ' rolls', {
+        skipClick: true,
+      });
       await deleteMilk();
 
-      userEvent.click(button('Cancel editing Buy bread'));
-      userEvent.click(button('Save Buy bread'));
+      userEvent.click(button('Cancel editing Buy bread'), ELSEWHERE);
+      userEvent.click(button('Save Buy bread'), FURTHER);
 
       expect(screen.getByLabelText('New title for Buy bread')).toHaveValue('Buy bread rolls');
       expect(updateTask).not.toHaveBeenCalled();
@@ -502,5 +510,129 @@ describe('deleting a task', () => {
 
       expect(checkbox('Buy bread')).toBeInTheDocument();
     });
+  });
+});
+
+// The pointer stays still while the screen changes under it.
+describe('double clicks', () => {
+  const SPOT = { clientX: 100, clientY: 200 };
+  let now;
+  let clock;
+
+  beforeEach(() => {
+    now = 1000;
+    clock = jest.spyOn(performance, 'now').mockImplementation(() => now);
+  });
+  afterEach(() => clock.mockRestore());
+
+  const click = (element, at = SPOT) => userEvent.click(element, at);
+
+  async function cancelAnEdit() {
+    await renderWith([milk, dog]);
+    click(button('Edit Buy milk'), ELSEWHERE);
+    click(button('Cancel editing Buy milk'));
+  }
+
+  test('on Cancel does not reach the Delete that takes its place', async () => {
+    await cancelAnEdit();
+    now += 200;
+    click(button('Delete Buy milk'));
+
+    expect(deleteTask).not.toHaveBeenCalled();
+    // The second click does not take the focus either.
+    expect(button('Edit Buy milk')).toHaveFocus();
+
+    // A third quick click is part of the same burst.
+    now += 200;
+    click(button('Delete Buy milk'));
+    expect(deleteTask).not.toHaveBeenCalled();
+
+    // After a pause, Delete is Delete again.
+    deleteTask.mockResolvedValueOnce();
+    now += DOUBLE_CLICK_MS;
+    click(button('Delete Buy milk'));
+    await waitFor(() => expect(titles()).toEqual(['Walk the dog']));
+  });
+
+  test('is recognised from the click count when the clicks are slow', async () => {
+    await cancelAnEdit();
+    now += DOUBLE_CLICK_MS * 2;
+    // The computer's double-click setting can be slower than ours.
+    fireEvent.mouseDown(button('Delete Buy milk'), { ...SPOT, detail: 2 });
+    fireEvent.click(button('Delete Buy milk'), { ...SPOT, detail: 2 });
+
+    expect(deleteTask).not.toHaveBeenCalled();
+  });
+
+  test('does not hold back the keyboard', async () => {
+    await cancelAnEdit();
+    click(button('Delete Buy milk'));
+    deleteTask.mockResolvedValueOnce();
+
+    // Enter or Space on a button is a click with no click count.
+    fireEvent.click(button('Delete Buy milk'));
+
+    await waitFor(() => expect(titles()).toEqual(['Walk the dog']));
+  });
+
+  test('does not hold back a quick click somewhere else', async () => {
+    await cancelAnEdit();
+    updateTask.mockResolvedValueOnce({ ...dog, done: false });
+
+    click(checkbox('Walk the dog'), { ...SPOT, clientY: SPOT.clientY + DOUBLE_CLICK_PX + 1 });
+
+    await waitFor(() => expect(checkbox('Walk the dog')).not.toBeChecked());
+    expect(updateTask).toHaveBeenCalledWith(2, { done: false });
+  });
+
+  test('on Edit does not reach Save or Cancel', async () => {
+    await renderWith([milk]);
+
+    click(button('Edit Buy milk'));
+    click(button('Cancel editing Buy milk'));
+    click(button('Save Buy milk'));
+
+    expect(screen.getByLabelText('New title for Buy milk')).toHaveFocus();
+    expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  test('on Save with an unchanged title does not reopen the editor', async () => {
+    await renderWith([milk]);
+    click(button('Edit Buy milk'), ELSEWHERE);
+
+    click(button('Save Buy milk'));
+    click(button('Edit Buy milk'));
+
+    expect(screen.queryByLabelText('New title for Buy milk')).not.toBeInTheDocument();
+  });
+
+  test('on Save does not reach Delete once the server has answered', async () => {
+    await renderWith([milk]);
+    updateTask.mockResolvedValueOnce({ ...milk, title: 'Buy milk and eggs' });
+    click(button('Edit Buy milk'), ELSEWHERE);
+    userEvent.type(screen.getByLabelText('New title for Buy milk'), ' and eggs', { skipClick: true });
+
+    click(button('Save Buy milk'));
+    await waitFor(() => expect(button('Delete Buy milk and eggs')).toBeEnabled());
+    click(button('Delete Buy milk and eggs'));
+
+    expect(deleteTask).not.toHaveBeenCalled();
+  });
+
+  test('on Retry does not reach the list that appears', async () => {
+    fetchTasks.mockRejectedValueOnce(new ApiError()).mockResolvedValueOnce([milk]);
+    render(<App />);
+
+    click(await screen.findByRole('button', { name: 'Retry' }));
+    await screen.findByRole('checkbox', { name: 'Buy milk' });
+    click(checkbox('Buy milk'));
+    click(screen.getByText('Buy milk'));
+    click(button('Edit Buy milk'));
+    click(button('Delete Buy milk'));
+
+    expect(checkbox('Buy milk')).not.toBeChecked();
+    expect(updateTask).not.toHaveBeenCalled();
+    expect(deleteTask).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('New title for Buy milk')).not.toBeInTheDocument();
   });
 });

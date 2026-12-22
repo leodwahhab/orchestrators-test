@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import AddTaskForm from './components/AddTaskForm';
 import TaskList from './components/TaskList';
 import { isFocusLost } from './focus';
+import { useDoubleClickGuard } from './hooks/useDoubleClickGuard';
 import { useTasks } from './hooks/useTasks';
 import './App.css';
 
@@ -10,6 +11,7 @@ function App() {
   const newTaskRef = useRef(null);
   const retryRef = useRef(null);
   const retried = useRef(false);
+  const doubleClickGuard = useDoubleClickGuard();
 
   // The Retry button disappears while loading, so hand focus on afterwards.
   useEffect(() => {
@@ -25,7 +27,7 @@ function App() {
   }
 
   return (
-    <main className="app">
+    <main className="app" {...doubleClickGuard}>
       <h1>Todo list</h1>
       <AddTaskForm inputRef={newTaskRef} disabled={!loaded} onAdd={add} />
       {notice && (
