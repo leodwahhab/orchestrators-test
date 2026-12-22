@@ -2,6 +2,8 @@ package com.example.backend.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.concurrent.CompletableFuture;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -68,7 +70,7 @@ class TaskApiTests {
 	void listIsOldestFirstAlsoAfterAnUpdate() {
 		long first = create("First");
 		long second = create("Second");
-		send(HttpMethod.PUT, "/api/tasks/" + first, "{\"title\":\"First, edited\",\"done\":true}")
+		send(HttpMethod.PATCH, "/api/tasks/" + first, "{\"title\":\"First, edited\",\"done\":true}")
 				.expectStatus().isOk();
 
 		expectTasks("""
@@ -78,18 +80,95 @@ class TaskApiTests {
 	}
 
 	@Test
-	void updateChangesTitleAndDoneBothWays() {
+	void changingOnlyTheTitleKeepsDone() {
+		long id = create("Buy milk");
+		change(id, "{\"done\":true}").expectStatus().isOk();
+
+		change(id, "{\"title\":\" Buy oat milk \",\"extra\":1}")
+				.expectStatus().isOk()
+				.expectBody().json(task(id, "Buy oat milk", true), JsonCompareMode.STRICT);
+
+		expectTasks("[" + task(id, "Buy oat milk", true) + "]");
+	}
+
+	@Test
+	void changingOnlyDoneKeepsTheTitle() {
 		long id = create("Buy milk");
 
-		send(HttpMethod.PUT, "/api/tasks/" + id, "{\"title\":\" Buy oat milk \",\"done\":true,\"extra\":1}")
+		change(id, "{\"done\":true}")
 				.expectStatus().isOk()
-				.expectBody().json("""
-						{"id":%d,"title":"Buy oat milk","done":true}
-						""".formatted(id), JsonCompareMode.STRICT);
-		send(HttpMethod.PUT, "/api/tasks/" + id, "{\"title\":\"Buy oat milk\",\"done\":false}")
-				.expectStatus().isOk();
+				.expectBody().json(task(id, "Buy milk", true), JsonCompareMode.STRICT);
+		change(id, "{\"done\":false,\"title\":null}")
+				.expectStatus().isOk()
+				.expectBody().json(task(id, "Buy milk", false), JsonCompareMode.STRICT);
 
-		expectTasks("[{\"id\":%d,\"title\":\"Buy oat milk\",\"done\":false}]".formatted(id));
+		expectTasks("[" + task(id, "Buy milk", false) + "]");
+	}
+
+	@Test
+	void bothFieldsCanBeChangedAtOnce() {
+		long id = create("Buy milk");
+		long other = create("Other");
+
+		change(id, "{\"title\":\"Buy oat milk\",\"done\":true}")
+				.expectStatus().isOk()
+				.expectBody().json(task(id, "Buy oat milk", true), JsonCompareMode.STRICT);
+
+		expectTasks("[" + task(id, "Buy oat milk", true) + "," + task(other, "Other", false) + "]");
+	}
+
+	@Test
+	void renameThenTickKeepsBoth() {
+		long id = create("alpha");
+
+		change(id, "{\"title\":\"alpha renamed\"}").expectStatus().isOk();
+		change(id, "{\"done\":true}")
+				.expectBody().json(task(id, "alpha renamed", true), JsonCompareMode.STRICT);
+	}
+
+	@Test
+	void tickThenRenameKeepsBoth() {
+		long id = create("alpha");
+
+		change(id, "{\"done\":true}").expectStatus().isOk();
+		change(id, "{\"title\":\"alpha renamed\"}")
+				.expectBody().json(task(id, "alpha renamed", true), JsonCompareMode.STRICT);
+	}
+
+	@Test
+	void simultaneousRenameAndTickDoNotUndoEachOther() {
+		for (int round = 0; round < 25; round++) {
+			long id = create("before");
+
+			CompletableFuture.allOf(
+					CompletableFuture.runAsync(() -> change(id, "{\"title\":\"after\"}").expectStatus().isOk()),
+					CompletableFuture.runAsync(() -> change(id, "{\"done\":true}").expectStatus().isOk()))
+					.join();
+
+			assertThat(jdbc.queryForObject("select title from task where id = ? and done", String.class, id))
+					.isEqualTo("after");
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "{}", "{\"title\":null}", "{\"done\":null}", "{\"title\":null,\"done\":null}",
+			"{\"color\":\"red\"}" })
+	void changeWithoutTitleOrDoneIsRejected(String body) {
+		long id = create("Unchanged");
+
+		expectProblem(change(id, body), HttpStatus.BAD_REQUEST, "Title or done is required");
+
+		expectTasks("[" + task(id, "Unchanged", false) + "]");
+	}
+
+	@Test
+	void putIsNoLongerAllowed() {
+		long id = create("Unchanged");
+
+		send(HttpMethod.PUT, "/api/tasks/" + id, "{\"title\":\"x\",\"done\":true}")
+				.expectStatus().isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+
+		expectTasks("[" + task(id, "Unchanged", false) + "]");
 	}
 
 	@Test
@@ -114,24 +193,13 @@ class TaskApiTests {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "{\"done\":true}", "{\"title\":null,\"done\":true}", "{\"title\":\"\",\"done\":true}",
-			"{\"title\":\"   \",\"done\":true}" })
-	void updateRequiresATitle(String body) {
+	@ValueSource(strings = { "{\"title\":\"\"}", "{\"title\":\"   \",\"done\":true}" })
+	void changeToABlankTitleChangesNothing(String body) {
 		long id = create("Unchanged");
 
-		expectProblem(send(HttpMethod.PUT, "/api/tasks/" + id, body), HttpStatus.BAD_REQUEST, "Title is required");
+		expectProblem(change(id, body), HttpStatus.BAD_REQUEST, "Title is required");
 
-		expectTasks("[{\"id\":%d,\"title\":\"Unchanged\",\"done\":false}]".formatted(id));
-	}
-
-	@ParameterizedTest
-	@ValueSource(strings = { "{\"title\":\"Changed\"}", "{\"title\":\"Changed\",\"done\":null}" })
-	void updateRequiresDone(String body) {
-		long id = create("Unchanged");
-
-		expectProblem(send(HttpMethod.PUT, "/api/tasks/" + id, body), HttpStatus.BAD_REQUEST, "Done is required");
-
-		expectTasks("[{\"id\":%d,\"title\":\"Unchanged\",\"done\":false}]".formatted(id));
+		expectTasks("[" + task(id, "Unchanged", false) + "]");
 	}
 
 	@Test
@@ -139,7 +207,7 @@ class TaskApiTests {
 		String title = "a".repeat(200);
 
 		long id = create("  " + title + "  ");
-		send(HttpMethod.PUT, "/api/tasks/" + id, "{\"title\":\"" + title + "\",\"done\":true}")
+		send(HttpMethod.PATCH, "/api/tasks/" + id, "{\"title\":\"" + title + "\",\"done\":true}")
 				.expectStatus().isOk()
 				.expectBody().jsonPath("$.title").isEqualTo(title);
 
@@ -154,7 +222,7 @@ class TaskApiTests {
 
 		expectProblem(send(HttpMethod.POST, "/api/tasks", "{\"title\":\"" + title + "\"}"),
 				HttpStatus.BAD_REQUEST, detail);
-		expectProblem(send(HttpMethod.PUT, "/api/tasks/" + id, "{\"title\":\"" + title + "\",\"done\":true}"),
+		expectProblem(send(HttpMethod.PATCH, "/api/tasks/" + id, "{\"title\":\"" + title + "\",\"done\":true}"),
 				HttpStatus.BAD_REQUEST, detail);
 
 		expectTasks("[{\"id\":%d,\"title\":\"Unchanged\",\"done\":false}]".formatted(id));
@@ -166,7 +234,7 @@ class TaskApiTests {
 		long id = create("Unchanged");
 
 		expectBadRequest(send(HttpMethod.POST, "/api/tasks", body));
-		expectBadRequest(send(HttpMethod.PUT, "/api/tasks/" + id, body));
+		expectBadRequest(send(HttpMethod.PATCH, "/api/tasks/" + id, body));
 
 		expectTasks("[{\"id\":%d,\"title\":\"Unchanged\",\"done\":false}]".formatted(id));
 	}
@@ -175,14 +243,14 @@ class TaskApiTests {
 	void doneThatIsNotABooleanIsABadRequest() {
 		long id = create("Unchanged");
 
-		expectBadRequest(send(HttpMethod.PUT, "/api/tasks/" + id, "{\"title\":\"x\",\"done\":\"maybe\"}"));
+		expectBadRequest(send(HttpMethod.PATCH, "/api/tasks/" + id, "{\"title\":\"x\",\"done\":\"maybe\"}"));
 
 		expectTasks("[{\"id\":%d,\"title\":\"Unchanged\",\"done\":false}]".formatted(id));
 	}
 
 	@Test
 	void nonNumericIdIsABadRequest() {
-		expectBadRequest(send(HttpMethod.PUT, "/api/tasks/abc", "{\"title\":\"x\",\"done\":true}"));
+		expectBadRequest(send(HttpMethod.PATCH, "/api/tasks/abc", "{\"title\":\"x\",\"done\":true}"));
 		expectBadRequest(client.delete().uri("/api/tasks/abc").exchange());
 	}
 
@@ -191,8 +259,8 @@ class TaskApiTests {
 		long deleted = create("Gone");
 		client.delete().uri("/api/tasks/" + deleted).exchange().expectStatus().isNoContent();
 
-		expectProblem(send(HttpMethod.PUT, "/api/tasks/" + deleted, "{\"title\":\"x\",\"done\":true}"),
-				HttpStatus.NOT_FOUND, "Task not found");
+		expectProblem(change(deleted, "{\"title\":\"x\"}"), HttpStatus.NOT_FOUND, "Task not found");
+		expectProblem(change(deleted, "{\"done\":true}"), HttpStatus.NOT_FOUND, "Task not found");
 		expectProblem(client.delete().uri("/api/tasks/" + deleted).exchange(), HttpStatus.NOT_FOUND,
 				"Task not found");
 
@@ -206,6 +274,14 @@ class TaskApiTests {
 
 	private RestTestClient.ResponseSpec send(HttpMethod method, String uri, String json) {
 		return client.method(method).uri(uri).contentType(MediaType.APPLICATION_JSON).body(json).exchange();
+	}
+
+	private RestTestClient.ResponseSpec change(long id, String json) {
+		return send(HttpMethod.PATCH, "/api/tasks/" + id, json);
+	}
+
+	private static String task(long id, String title, boolean done) {
+		return "{\"id\":%d,\"title\":\"%s\",\"done\":%b}".formatted(id, title, done);
 	}
 
 	private void expectTasks(String json) {

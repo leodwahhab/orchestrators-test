@@ -25,16 +25,17 @@ class TaskService {
 		return TaskResponse.from(repository.save(new Task(validTitle(title))));
 	}
 
+	/** A null title or done means: leave it as it is. */
 	@Transactional
 	public TaskResponse update(long id, String title, Boolean done) {
-		String newTitle = validTitle(title);
-		if (done == null) {
-			throw badRequest("Done is required");
+		if (title == null && done == null) {
+			throw badRequest("Title or done is required");
 		}
-		if (repository.replace(id, newTitle, done) == 0) {
+		String newTitle = title == null ? null : validTitle(title);
+		if (repository.change(id, newTitle, done) == 0) {
 			throw notFound();
 		}
-		return new TaskResponse(id, newTitle, done);
+		return repository.findById(id).map(TaskResponse::from).orElseThrow(TaskService::notFound);
 	}
 
 	@Transactional
