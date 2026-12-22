@@ -41,20 +41,20 @@ test('sends each request as the contract says', async () => {
     .mockResolvedValueOnce(reply(200, [task]))
     .mockResolvedValueOnce(reply(201, task))
     .mockResolvedValueOnce(reply(200, task))
+    .mockResolvedValueOnce(reply(200, task))
     .mockResolvedValueOnce(reply(204));
 
   await expect(fetchTasks()).resolves.toEqual([task]);
   await expect(createTask('Buy milk')).resolves.toEqual(task);
-  await expect(updateTask(task)).resolves.toEqual(task);
+  await expect(updateTask(1, { done: true })).resolves.toEqual(task);
+  await expect(updateTask(1, { title: 'Buy oat milk' })).resolves.toEqual(task);
   await expect(deleteTask(1)).resolves.toBeUndefined();
 
   expect(fetch.mock.calls).toEqual([
     ['/api/tasks', { method: 'GET', signal }],
     ['/api/tasks', { method: 'POST', signal, headers: json, body: '{"title":"Buy milk"}' }],
-    [
-      '/api/tasks/1',
-      { method: 'PUT', signal, headers: json, body: '{"title":"Buy milk","done":false}' },
-    ],
+    ['/api/tasks/1', { method: 'PATCH', signal, headers: json, body: '{"done":true}' }],
+    ['/api/tasks/1', { method: 'PATCH', signal, headers: json, body: '{"title":"Buy oat milk"}' }],
     ['/api/tasks/1', { method: 'DELETE', signal }],
   ]);
 });
@@ -65,7 +65,7 @@ test.each([
 ])('uses the detail of a %i problem', async (status, detail) => {
   fetch.mockResolvedValueOnce(problem(status, detail));
 
-  await expect(updateTask(task)).rejects.toMatchObject({ message: detail, status });
+  await expect(updateTask(1, { done: true })).rejects.toMatchObject({ message: detail, status });
 });
 
 test.each([
@@ -111,7 +111,7 @@ describe('a server that does not answer', () => {
   const calls = [
     ['loading', () => fetchTasks(), TIMEOUT_MESSAGE, false],
     ['adding', () => createTask('x'), UNSURE_MESSAGE, true],
-    ['updating', () => updateTask(task), UNSURE_MESSAGE, true],
+    ['updating', () => updateTask(1, { done: true }), UNSURE_MESSAGE, true],
     ['deleting', () => deleteTask(1), UNSURE_MESSAGE, true],
   ];
 

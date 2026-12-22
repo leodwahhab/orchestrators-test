@@ -78,8 +78,10 @@ export function createTask(title) {
   return request('/api/tasks', { method: 'POST', body: { title }, read: readTask });
 }
 
-export function updateTask({ id, title, done }) {
-  return request(`/api/tasks/${id}`, { method: 'PUT', body: { title, done }, read: readTask });
+// `changes` holds only what the user changed, { title } or { done }, so an
+// out-of-date screen cannot overwrite the other field.
+export function updateTask(id, changes) {
+  return request(`/api/tasks/${id}`, { method: 'PATCH', body: changes, read: readTask });
 }
 
 export async function deleteTask(id) {

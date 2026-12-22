@@ -189,7 +189,7 @@ describe('marking done', () => {
 
     await waitFor(() => expect(checkbox('Buy milk')).toBeChecked());
     expect(checkbox('Buy milk')).toBeEnabled();
-    expect(updateTask).toHaveBeenCalledWith({ id: 1, title: 'Buy milk', done: true });
+    expect(updateTask).toHaveBeenCalledWith(1, { done: true });
   });
 
   test('can be undone', async () => {
@@ -199,7 +199,19 @@ describe('marking done', () => {
     userEvent.click(checkbox('Walk the dog'));
 
     await waitFor(() => expect(checkbox('Walk the dog')).not.toBeChecked());
-    expect(updateTask).toHaveBeenCalledWith({ id: 2, title: 'Walk the dog', done: false });
+    expect(updateTask).toHaveBeenCalledWith(2, { done: false });
+  });
+
+  test('shows a title changed elsewhere once the tick is saved', async () => {
+    await renderWith([milk]);
+    updateTask.mockResolvedValueOnce({ id: 1, title: 'Buy oat milk', done: true });
+
+    userEvent.click(checkbox('Buy milk'));
+
+    expect(await screen.findByRole('checkbox', { name: 'Buy oat milk' })).toBeChecked();
+    // Only the tick was sent, so the newer title was not overwritten.
+    expect(updateTask).toHaveBeenCalledWith(1, { done: true });
+    expect(titles()).toEqual(['Buy oat milk']);
   });
 
   test('a failure shows an error and leaves the task as it was', async () => {
@@ -279,7 +291,7 @@ describe('editing a title', () => {
 
     await waitFor(() => expect(button('Edit Buy oat milk')).toHaveFocus());
     expect(checkbox('Buy oat milk')).toBeInTheDocument();
-    expect(updateTask).toHaveBeenCalledWith({ id: 1, title: 'Buy oat milk', done: false });
+    expect(updateTask).toHaveBeenCalledWith(1, { title: 'Buy oat milk' });
   });
 
   test('Escape cancels without saving and returns focus to Edit', async () => {
