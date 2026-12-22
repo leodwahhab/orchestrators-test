@@ -7,3 +7,8 @@ export function holdsFocus(element) {
   const focused = document.activeElement;
   return focused === document.body || element.contains(focused);
 }
+
+/** Focuses a clicked button in WebKit, which otherwise leaves focus nowhere. */
+export function focusIfLost(element) {
+  if (document.activeElement === document.body) element?.focus();
+}

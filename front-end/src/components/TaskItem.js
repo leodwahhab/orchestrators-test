@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { holdsFocus } from '../focus';
+import { focusIfLost, holdsFocus } from '../focus';
 import { checkTitle } from '../taskTitle';
 
 /**
@@ -50,8 +50,9 @@ export default function TaskItem({ task, onUpdate, onDelete }) {
       setError(getMessage(failure));
       return false;
     } finally {
+      // Render the result before accepting another action, which would use the old task.
+      flushSync(() => setIsPending(false));
       pendingRef.current = false;
-      setIsPending(false);
     }
   }
 
@@ -81,7 +82,8 @@ export default function TaskItem({ task, onUpdate, onDelete }) {
     if (saved) stopEditing();
   }
 
-  function confirmDelete() {
+  function confirmDelete(event) {
+    focusIfLost(event.currentTarget);
     run(
       () => onDelete(task, rowRef.current),
       () => 'We couldn’t delete this task. Please try again.'
@@ -126,6 +128,7 @@ export default function TaskItem({ task, onUpdate, onDelete }) {
               type="submit"
               className="button button-primary"
               aria-label={`Save ${task.title}`}
+              onClick={(event) => focusIfLost(event.currentTarget)}
               {...pendingProps}
             >
               Save
