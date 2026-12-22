@@ -11,7 +11,7 @@ function TaskList({ tasks, onUpdate, onRemove, fallbackFocusRef }) {
 
   // True right after a row disappeared: the rows below have just moved, so a
   // click may land on a task the user did not aim at.
-  const rowsJustMoved = useCallback(() => Date.now() - rowRemovedAt.current < SETTLE_MS, []);
+  const rowsJustMoved = useCallback(() => performance.now() - rowRemovedAt.current < SETTLE_MS, []);
 
   // Records when a row disappears and, if it held focus, moves to its neighbour.
   // A layout effect, so it runs before the next click can be handled.
@@ -20,7 +20,7 @@ function TaskList({ tasks, onUpdate, onRemove, fallbackFocusRef }) {
     previousIds.current = tasks.map((task) => task.id);
     const removedAt = before.findIndex((id) => !previousIds.current.includes(id));
     if (removedAt === -1) return;
-    rowRemovedAt.current = Date.now();
+    rowRemovedAt.current = performance.now();
     if (!isFocusLost()) return;
     const neighbour = tasks[Math.min(removedAt, tasks.length - 1)];
     const checkbox = neighbour && document.getElementById(checkboxId(neighbour.id));
