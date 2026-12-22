@@ -1,25 +1,123 @@
-import logo from './logo.svg';
-import './App.css';
+import { useEffect, useRef, useState } from 'react';
+import LoadError from './components/LoadError';
+import TaskFilter from './components/TaskFilter';
+import TaskForm from './components/TaskForm';
+import TaskList from './components/TaskList';
+import { describeFailure, isTaskGone } from './errorMessages';
+import { isFocusLost } from './focus';
+import useFocusAfterRowLeaves from './hooks/useFocusAfterRowLeaves';
+import useTasks from './hooks/useTasks';
 
-function App() {
+const MATCHES = {
+  all: () => true,
+  active: (task) => !task.completed,
+  completed: (task) => task.completed,
+};
+
+export default function App() {
+  const { tasks, loadStatus, reload, add, update, remove } = useTasks();
+  const [filter, setFilter] = useState('all');
+  const [failure, setFailure] = useState('');
+  const addField = useRef(null);
+  const retryButton = useRef(null);
+  const hasRetried = useRef(false);
+
+  const visibleTasks = tasks.filter(MATCHES[filter]);
+  const activeCount = tasks.filter(MATCHES.active).length;
+  const isReady = loadStatus === 'ready';
+
+  useFocusAfterRowLeaves({ tasks, visibleTasks, filter, addField });
+
+  useEffect(() => {
+    // "Try again" disappears while loading, taking the focus with it.
+    if (hasRetried.current && isFocusLost()) {
+      (addField.current || retryButton.current)?.focus();
+    }
+  }, [loadStatus]);
+
+  function handleRetry() {
+    hasRetried.current = true;
+    reload();
+  }
+
+  function handleFilterChange(nextFilter) {
+    setFailure('');
+    setFilter(nextFilter);
+  }
+
+  async function handleAdd(title) {
+    setFailure('');
+    await add(title);
+    setFilter((current) => (current === 'completed' ? 'all' : current));
+  }
+
+  async function handleToggle({ id, title, completed }) {
+    setFailure('');
+    try {
+      await update(id, { completed: !completed });
+    } catch (error) {
+      setFailure(describeFailure(error, `update "${title}"`));
+    }
+  }
+
+  async function handleRename({ id }, title) {
+    setFailure('');
+    try {
+      await update(id, { title });
+    } catch (error) {
+      if (!isTaskGone(error)) {
+        throw error;
+      }
+      setFailure(describeFailure(error));
+    }
+  }
+
+  async function handleDelete({ id, title }) {
+    setFailure('');
+    try {
+      await remove(id);
+    } catch (error) {
+      setFailure(describeFailure(error, `delete "${title}"`));
+    }
+  }
+
   return (
-    <div className="App">
-      <header className="App-header">
-        <img src={logo} className="App-logo" alt="logo" />
-        <p>
-          Edit <code>src/App.js</code> and save to reload.
-        </p>
-        <a
-          className="App-link"
-          href="https://reactjs.org"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Learn React
-        </a>
-      </header>
-    </div>
+    <main className="page">
+      <h1>Todo list</h1>
+
+      {/* Always mounted: some screen readers miss a live region that is added
+          together with its text. */}
+      <p role="status" className="loading">
+        {loadStatus === 'loading' ? 'Loading tasks...' : ''}
+      </p>
+
+      {loadStatus === 'error' && (
+        <LoadError onRetry={handleRetry} buttonRef={retryButton} />
+      )}
+
+      {isReady && <TaskForm onAdd={handleAdd} inputRef={addField} />}
+
+      <div role="alert" className="failure">
+        {failure && <p>{failure}</p>}
+      </div>
+
+      {isReady && (
+        <section className="panel" aria-label="Your tasks">
+          <TaskFilter
+            filter={filter}
+            onChange={handleFilterChange}
+            activeCount={activeCount}
+          />
+          <TaskList
+            tasks={visibleTasks}
+            filter={filter}
+            hasTasks={tasks.length > 0}
+            onToggle={handleToggle}
+            onRename={handleRename}
+            onDelete={handleDelete}
+          />
+        </section>
+      )}
+    </main>
   );
 }
-
-export default App;

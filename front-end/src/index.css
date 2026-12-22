@@ -1,13 +1,480 @@
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+:root {
+  --page: #eaf2ef;
+  --surface: #ffffff;
+  --text: #1b2b27;
+  --text-soft: #52645f;
+  --line: #dfe8e5;
+  --control-line: #788c86;
+  --accent: #1d6b5a;
+  --accent-dark: #14503f;
+  --accent-soft: #e3f0ec;
+  --danger: #b3292b;
+  --danger-dark: #8f1d20;
+  --danger-soft: #fdeeed;
+  --radius: 10px;
+
+  color: var(--text);
+  background: var(--page);
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system,
+    Roboto, 'Helvetica Neue', sans-serif;
+  line-height: 1.5;
 }
 
-code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.page {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+}
+
+h1 {
+  margin-bottom: 1.5rem;
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+/* Buttons and fields */
+
+.button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms;
+}
+
+.button-primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+.button-primary:hover {
+  background: var(--accent-dark);
+}
+
+.button-secondary {
+  border-color: var(--control-line);
+  background: var(--surface);
+}
+
+.button-secondary:hover {
+  background: var(--accent-soft);
+}
+
+.button-danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+.button-danger:hover {
+  background: var(--danger-dark);
+}
+
+.button-quiet {
+  padding: 0.5rem 0.625rem;
+  color: var(--text-soft);
+  font-size: 0.9375rem;
+}
+
+.button-quiet:hover {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.button-quiet-danger:hover {
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+}
+
+.button[aria-disabled='true'] {
+  cursor: progress;
+}
+
+.field-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.text-field {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.text-field::placeholder {
+  color: #64756f;
+  opacity: 1;
+}
+
+.text-field:focus-visible {
+  border-color: var(--accent);
+  outline-offset: 0;
+}
+
+.text-field[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.field-error p {
+  margin-top: 0.5rem;
+  color: var(--danger);
+  font-size: 0.9375rem;
+}
+
+/* Add form */
+
+.task-form {
+  margin-bottom: 1.5rem;
+}
+
+.task-form label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.task-form .text-field,
+.task-form .button {
+  min-height: 3.25rem;
+}
+
+.task-form .button {
+  padding-inline: 1.75rem;
+}
+
+/* Page messages */
+
+.loading {
+  color: var(--text-soft);
+}
+
+.load-error {
+  padding: 2rem;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.load-error h2 {
+  font-size: 1.25rem;
+}
+
+.load-error p {
+  margin: 0.25rem 0 1.25rem;
+  color: var(--text-soft);
+}
+
+/* Stays in sight when the failed change was far down a long list. */
+.failure {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 1;
+}
+
+.failure p {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--danger-soft);
+  color: var(--danger-dark);
+  overflow-wrap: anywhere;
+}
+
+/* Task panel */
+
+.panel {
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(20 80 63 / 8%), 0 8px 24px rgb(20 80 63 / 6%);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1.25rem 0.75rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.filter {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.875rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+
+.filter:hover {
+  background: var(--accent-soft);
+}
+
+.filter[aria-pressed='true'] {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+.count {
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  padding: 3.5rem 1.5rem;
+  color: var(--text-soft);
+  font-size: 1.0625rem;
+  text-align: center;
+}
+
+.task-list {
+  list-style: none;
+}
+
+.task {
+  display: flex;
+  align-items: flex-start;
+  gap: 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  transition: opacity 150ms;
+}
+
+.task + .task {
+  border-top: 1px solid var(--line);
+}
+
+/* Keeps a control that receives focus clear of the sticky message. */
+.task input,
+.task button {
+  scroll-margin-block: 8rem 1rem;
+}
+
+/* Delayed, so that quick replies do not make the row flicker. */
+.task-busy {
+  opacity: 0.6;
+  transition-delay: 250ms;
+}
+
+.task-label {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.task-label input {
+  appearance: none;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0.625rem;
+  border: 2px solid var(--control-line);
+  border-radius: 50%;
+  background: var(--surface) center / 0.875rem no-repeat;
+  cursor: inherit;
+}
+
+.task-label:hover input {
+  border-color: var(--accent);
+}
+
+.task-label input:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2 7.5l3.5 3.5L12 3.5' fill='none' stroke='%23fff' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.task-title {
+  min-width: 0;
+  padding: 0.625rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.task-completed .task-title {
+  color: var(--text-soft);
+  text-decoration: line-through;
+}
+
+.task-actions {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+}
+
+.task-editor {
+  display: grid;
+  flex: 1;
+  grid-template:
+    'field actions'
+    'error error' / minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+}
+
+.task-editor .text-field {
+  grid-area: field;
+}
+
+.task-editor .field-error {
+  grid-area: error;
+}
+
+.task-editor .task-actions {
+  grid-area: actions;
+}
+
+.task-editor .task-actions,
+.task-confirm .task-actions {
+  gap: 0.5rem;
+}
+
+.task-confirming {
+  flex-wrap: wrap;
+  background: var(--danger-soft);
+}
+
+.task-confirming .task-label {
+  flex-basis: 100%;
+}
+
+.task-confirm {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0 0 0.25rem 2.75rem;
+}
+
+@media (max-width: 600px) {
+  .page {
+    padding: 1.75rem 0.75rem;
+  }
+
+  h1 {
+    margin-bottom: 1rem;
+    font-size: 1.75rem;
+  }
+
+  .task-form .button {
+    padding-inline: 1.25rem;
+  }
+
+  .toolbar {
+    padding: 0.5rem 0.75rem 0.5rem 0.5rem;
+  }
+
+  .filter {
+    padding-inline: 0.75rem;
+  }
+
+  .count {
+    padding-left: 0.75rem;
+  }
+
+  .task {
+    flex-wrap: wrap;
+    column-gap: 0;
+    padding-inline: 0.25rem;
+  }
+
+  /* Short titles share the line with their actions; long ones take a full
+     line and the actions wrap below. */
+  .task-label {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+
+  .task-actions {
+    margin-left: auto;
+  }
+
+  .task-title {
+    padding-right: 0.5rem;
+  }
+
+  .button-quiet {
+    padding-inline: 0.4375rem;
+  }
+
+  .task-editor {
+    grid-template:
+      'field'
+      'error'
+      'actions' / minmax(0, 1fr);
+    padding: 0.25rem 0.5rem;
+  }
+
+  .task-editor .task-actions {
+    margin-top: 0.5rem;
+  }
+
+  .task-confirm {
+    padding-right: 0.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}
+
+/* Windows high contrast drops background images, and the tick with them. */
+@media (forced-colors: active) {
+  .task-label input {
+    appearance: auto;
+  }
+
+  .filter[aria-pressed='true'] {
+    outline: 2px solid;
+  }
 }
