@@ -1,5 +1,10 @@
 package com.example.backend.task;
 
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -209,6 +214,29 @@ class TaskApiTests {
 		assertThat(tasks.findAll()).containsExactly(new Task(id, "Edited", true), other);
 	}
 
+	/** Two tabs: renaming in one must not undo completing in the other. */
+	@Test
+	void simultaneousUpdatesOfDifferentFieldsAreBothKept() throws Exception {
+		CyclicBarrier start = new CyclicBarrier(2);
+		try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+			for (int round = 0; round < 200; round++) {
+				long id = tasks.create("Old").id();
+				Future<?> rename = executor.submit(() -> {
+					start.await(10, TimeUnit.SECONDS);
+					return tasks.update(id, "New", null);
+				});
+				Future<?> complete = executor.submit(() -> {
+					start.await(10, TimeUnit.SECONDS);
+					return tasks.update(id, null, true);
+				});
+				rename.get();
+				complete.get();
+
+				assertThat(tasks.findById(id)).contains(new Task(id, "New", true));
+			}
+		}
+	}
+
 	static Stream<Arguments> invalidUpdateBodies() {
 		return Stream.concat(invalidTitleBodies(),
 				Stream.of(Arguments.of("{\"completed\": null}", COMPLETED_NOT_BOOLEAN),
@@ -292,10 +320,26 @@ class TaskApiTests {
 	/** Another website could submit such a form without a CORS preflight. */
 	@Test
 	void htmlFormsAreRejected() throws Exception {
+		Task task = tasks.create("Buy milk");
+
 		mvc.perform(post("/api/tasks").contentType(MediaType.APPLICATION_FORM_URLENCODED).param("title", "a"))
 			.andExpectAll(problem(415, "Unsupported Media Type"));
+		mvc.perform(patch("/api/tasks/{id}", task.id()).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+			.param("title", "a")).andExpectAll(problem(415, "Unsupported Media Type"));
 
-		assertThat(tasks.findAll()).isEmpty();
+		assertThat(tasks.findAll()).containsExactly(task);
+	}
+
+	@Test
+	void unacceptableResponseTypeIsRefusedBeforeSaving() throws Exception {
+		Task task = tasks.create("Buy milk");
+
+		send(post("/api/tasks").accept(MediaType.TEXT_HTML), titleBody("a"))
+			.andExpectAll(problem(406, "Not Acceptable"));
+		send(patch("/api/tasks/{id}", task.id()).accept(MediaType.TEXT_HTML), titleBody("a"))
+			.andExpectAll(problem(406, "Not Acceptable"));
+
+		assertThat(tasks.findAll()).containsExactly(task);
 	}
 
 	@Test

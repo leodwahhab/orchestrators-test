@@ -20,7 +20,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * Bodies are read as maps so that missing, null and wrongly typed fields can be told apart.
  * Only JSON is accepted: Spring would also fill a map from an HTML form, which other websites
- * can submit without a CORS preflight.
+ * can submit without a CORS preflight. Declaring what the write endpoints produce makes Spring
+ * refuse an unacceptable Accept header before anything is saved.
  */
 @RestController
 @RequestMapping("/api/tasks")
@@ -42,13 +43,14 @@ class TaskController {
 		return tasks.findById(id).orElseThrow(TaskNotFoundException::new);
 	}
 
-	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+	@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
 	ResponseEntity<Task> create(@RequestBody Map<String, Object> body) {
 		Task task = tasks.create(TaskInput.forCreate(body).title());
 		return ResponseEntity.created(URI.create("/api/tasks/" + task.id())).body(task);
 	}
 
-	@PatchMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+	@PatchMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE,
+			produces = MediaType.APPLICATION_JSON_VALUE)
 	Task update(@PathVariable long id, @RequestBody Map<String, Object> body) {
 		TaskInput input = TaskInput.forUpdate(body);
 		return tasks.update(id, input.title(), input.completed()).orElseThrow(TaskNotFoundException::new);
